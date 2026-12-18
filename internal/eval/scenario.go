@@ -90,10 +90,8 @@ func (e Expectations) validate(c *Campaign) error {
 		return errors.New("invalid max_cost")
 	}
 	for _, values := range [][]string{e.Contains, e.NotContains, e.Regex, e.Criteria, e.Tools} {
-		for _, v := range values {
-			if v == "" {
-				return errors.New("empty expectation")
-			}
+		if slices.Contains(values, "") {
+			return errors.New("empty expectation")
 		}
 	}
 	for _, pattern := range e.Regex {

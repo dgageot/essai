@@ -149,7 +149,15 @@ func TestCriteria(t *testing.T) {
 	r := run(t, `run:
   command: [sh, -c, 'touch marker; cat']
 judge:
-  command: [sh, -c, 'test ! -e marker && grep -q "criterion.*polite.*response.*hello" && echo ''{"passed":false,"reason":"too terse"}''']
+  command:
+    - sh
+    - -ec
+    - |
+      test ! -e marker
+      cat > prompt
+      grep -q '"criterion":"polite"' prompt
+      grep -q '"response":"hello"' prompt
+      echo '{"passed":false,"reason":"too terse"}'
 `, `input: hello
 expect:
   criteria: [polite]
@@ -211,9 +219,12 @@ expect:
 
 func TestRepeatMetrics(t *testing.T) {
 	s := summarize(2, []Result{
-		{Scenario: "always", Status: "pass"}, {Scenario: "always", Status: "pass"},
-		{Scenario: "sometimes", Status: "fail"}, {Scenario: "sometimes", Status: "pass"},
-		{Scenario: "never", Status: "error"}, {Scenario: "never", Status: "fail"},
+		{Scenario: "always", Status: "pass"},
+		{Scenario: "always", Status: "pass"},
+		{Scenario: "sometimes", Status: "fail"},
+		{Scenario: "sometimes", Status: "pass"},
+		{Scenario: "never", Status: "error"},
+		{Scenario: "never", Status: "fail"},
 	})
 	assert.Equal(t, 1, s.Errors)
 	assert.Equal(t, 3, s.Passed)

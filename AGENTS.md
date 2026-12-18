@@ -15,4 +15,5 @@ Keep agents and execution environments configurable through YAML. Prefer command
 - `main.go`: CLI and reports. `internal/eval`: campaign loading, execution, and scoring. `internal/agent`: commands and output formats. `internal/workspace`: processes and temporary files.
 - Validate the whole campaign before running commands. Always run teardown after setup starts, even on failure or cancellation. Distinguish failed expectations from execution errors.
 - Update examples and tests when the YAML format changes. Run `gogo --force` to build, lint, and test with the race detector.
+- Run `gogo format` to format Go files and `gogo lint` to run golangci-lint, the shared rubocop-go rules, and `go mod tidy --diff`.
 - Use `gogo run -- examples/uppercase.yaml` for an offline test. Use `gogo validate -- examples/codex.yaml` to check a campaign without calling a model.

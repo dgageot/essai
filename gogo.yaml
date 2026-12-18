@@ -6,7 +6,7 @@ tasks:
   # Build, lint, and test essai
   dev:
     deps: [build, lint, test]
-    sources: [go, "examples/**/*"]
+    sources: [go-lint, .rubocop-go.yml, "examples/**/*"]
 
   # Build the CLI
   build:
@@ -19,10 +19,18 @@ tasks:
     cmd: go test -race -count=1 ./...
     sources: [go, "examples/**/*"]
 
-  # Run the linter
+  # Run Go linters, shared rubocop-go rules, and module checks
   lint:
-    cmd: golangci-lint run ./...
-    sources: go
+    sources: [go-lint, .rubocop-go.yml]
+    cmds:
+      - cmd: golangci-lint run ./...
+      - cmd: go run github.com/dgageot/rubocop-go@v1.6.0 .
+      - cmd: go mod tidy --diff
+
+  # Format Go source files
+  format:
+    cmd: golangci-lint fmt
+    sources: go-lint
 
   # Run a campaign: gogo run -- examples/uppercase.yaml
   run:

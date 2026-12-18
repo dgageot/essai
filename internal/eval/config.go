@@ -106,7 +106,7 @@ func (c *Campaign) validate() error {
 }
 
 func readYAML(path string, dest any) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // G304: campaigns and scenarios are user-selected files.
 	if err != nil {
 		return err
 	}

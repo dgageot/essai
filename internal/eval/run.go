@@ -10,13 +10,14 @@ import (
 )
 
 type Result struct {
-	Scenario   string `json:"scenario"`
-	Attempt    int    `json:"attempt"`
-	DurationMS int64  `json:"duration_ms"`
 	Evidence
-	Checks []Check `json:"checks,omitempty"`
-	Status string  `json:"status"`
-	Error  string  `json:"error,omitempty"`
+
+	Scenario   string  `json:"scenario"`
+	Attempt    int     `json:"attempt"`
+	DurationMS int64   `json:"duration_ms"`
+	Checks     []Check `json:"checks,omitempty"`
+	Status     string  `json:"status"`
+	Error      string  `json:"error,omitempty"`
 }
 
 type Summary struct {

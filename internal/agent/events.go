@@ -78,6 +78,7 @@ type dockerEvent struct {
 	} `json:"tool_call"`
 	Usage struct {
 		Usage
+
 		Snapshot bool `json:"snapshot_only"`
 	} `json:"usage"`
 }

@@ -26,7 +26,7 @@ func ValidateCommand(command []string) error {
 
 func Local(dir string) Exec {
 	return func(ctx context.Context, command []string, stdin string) (string, error) {
-		cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+		cmd := exec.CommandContext(ctx, command[0], command[1:]...) //nolint:gosec // G204: executing commands from trusted YAML is intentional.
 		cmd.Dir = dir
 		cmd.Stdin = strings.NewReader(stdin)
 		cmd.WaitDelay = 2 * time.Second

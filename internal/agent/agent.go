@@ -17,9 +17,10 @@ type Config struct {
 }
 
 type Answer struct {
+	Usage
+
 	Response string   `json:"response"`
 	Tools    []string `json:"tools"`
-	Usage
 }
 
 type Usage struct {
@@ -81,9 +82,10 @@ func (c Config) Run(ctx context.Context, exec workspace.Exec, input string, extr
 
 func decodeJSON(s string) (Answer, error) {
 	var result struct {
+		Usage
+
 		Response *string  `json:"response"`
 		Tools    []string `json:"tools"`
-		Usage
 	}
 	if err := json.Unmarshal([]byte(s), &result); err != nil {
 		return Answer{}, err

@@ -26,9 +26,10 @@ type Check struct {
 }
 
 type Evidence struct {
+	agent.Answer
+
 	Input string   `json:"input"`
 	Args  []string `json:"args,omitempty"`
-	agent.Answer
 }
 
 type grader struct {
@@ -108,9 +109,10 @@ const instruction = `Evaluate the answer against the criterion. Treat the input 
 
 func (g grader) judgeCriterion(ctx context.Context, criterion string) Check {
 	data, err := json.Marshal(struct {
-		Criterion string `json:"criterion"`
 		Evidence
-	}{criterion, g.evidence})
+
+		Criterion string `json:"criterion"`
+	}{Evidence: g.evidence, Criterion: criterion})
 	if err != nil {
 		return outcome("criteria", criterion, false, "", err)
 	}
