@@ -7,9 +7,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/bmatcuk/doublestar/v4"
 
 	"essai/internal/agent"
 	"essai/internal/workspace"
@@ -17,8 +22,9 @@ import (
 
 // Report formats.
 const (
-	OutputText = "text"
-	OutputJSON = "json"
+	OutputText  = "text"
+	OutputJSON  = "json"
+	OutputJSONL = "jsonl"
 )
 
 const defaultTimeout = 5 * time.Minute
@@ -26,6 +32,17 @@ const defaultTimeout = 5 * time.Minute
 // Campaign is one way to run a set of scenarios: which scenarios, with which
 // commands, and how to judge the answers. Scenarios never say how they run.
 type Campaign struct {
+	Path        string     `yaml:"-"`
+	Concurrency int        `yaml:"concurrency"`
+	Before      [][]string `yaml:"before"`
+	After       [][]string `yaml:"after"`
+	Results     string     `yaml:"results"`
+	Limits      Limits     `yaml:"limits"`
+	Exclude     []string   `yaml:"exclude"`
+	Tags        struct {
+		Include []string `yaml:"include"`
+		Exclude []string `yaml:"exclude"`
+	} `yaml:"tags"`
 	Setup       [][]string    `yaml:"setup"`
 	Runner      agent.Config  `yaml:"run"`
 	Teardown    [][]string    `yaml:"teardown"`
@@ -41,16 +58,29 @@ type Campaign struct {
 	Scenarios []Scenario `yaml:"-"`
 }
 
+// Limits stop new work. Duration also cancels active commands.
+// Cost adds up what the agent and the judge report, so both must report it.
+type Limits struct {
+	Duration time.Duration `yaml:"duration"`
+	Cost     float64       `yaml:"cost"`
+	Errors   int           `yaml:"errors"`
+	Rate     float64       `yaml:"rate"`
+}
+
 // Load reads a campaign and the scenarios that it selects.
 // It validates everything, so that a campaign fails before it runs any command.
 func Load(path string) (*Campaign, error) {
-	var c Campaign
+	c := Campaign{Concurrency: 1}
 	if err := readYAML(path, &c); err != nil {
 		return nil, fmt.Errorf("campaign %s: %w", path, err)
 	}
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
 		return nil, err
+	}
+	c.Path = resolvePath(dir, filepath.Base(path))
+	if c.Results != "" {
+		c.Results = resolvePath(dir, c.Results)
 	}
 	c.setDefaults()
 	c.resolveCommands(dir)
@@ -59,6 +89,12 @@ func Load(path string) (*Campaign, error) {
 	}
 	if err := c.loadScenarios(dir); err != nil {
 		return nil, err
+	}
+	if len(c.Scenarios) == 0 {
+		return nil, errors.New("no scenarios selected")
+	}
+	if c.Repeat > math.MaxInt/len(c.Scenarios) {
+		return nil, errors.New("too many attempts")
 	}
 	return &c, nil
 }
@@ -72,11 +108,10 @@ func (c *Campaign) setDefaults() {
 func (c *Campaign) resolveCommands(dir string) {
 	resolveCommand(dir, c.Runner.Command)
 	resolveCommand(dir, c.CheckPrefix)
-	for _, command := range c.Setup {
-		resolveCommand(dir, command)
-	}
-	for _, command := range c.Teardown {
-		resolveCommand(dir, command)
+	for _, steps := range [][][]string{c.Before, c.Setup, c.Teardown, c.After} {
+		for _, command := range steps {
+			resolveCommand(dir, command)
+		}
 	}
 	if c.Judge != nil {
 		resolveCommand(dir, c.Judge.Command)
@@ -87,7 +122,26 @@ func (c *Campaign) validate() error {
 	if c.Timeout < 0 || c.Repeat < 0 {
 		return errors.New("timeout and repeat must be positive")
 	}
-	if c.Output != OutputText && c.Output != OutputJSON {
+	if c.Concurrency < 1 {
+		return errors.New("concurrency must be positive")
+	}
+	if c.Runner.Batch || c.Runner.Concurrency != 0 {
+		return errors.New("run: set concurrency on the campaign; batch is judge-only")
+	}
+	if c.Limits.Duration < 0 || c.Limits.Errors < 0 {
+		return errors.New("limits must be nonnegative")
+	}
+	for _, value := range []float64{c.Limits.Cost, c.Limits.Rate} {
+		if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+			return errors.New("limits must be finite and nonnegative")
+		}
+	}
+	for _, pattern := range c.Exclude {
+		if strings.TrimSpace(pattern) == "" || !doublestar.ValidatePathPattern(pattern) {
+			return fmt.Errorf("invalid exclusion %q", pattern)
+		}
+	}
+	if c.Output != OutputText && c.Output != OutputJSON && c.Output != OutputJSONL {
 		return fmt.Errorf("unknown output %q", c.Output)
 	}
 	if len(c.Selectors) == 0 {
@@ -101,6 +155,12 @@ func (c *Campaign) validate() error {
 			return fmt.Errorf("check_prefix: %w", err)
 		}
 	}
+	if err := validateSteps("before", c.Before); err != nil {
+		return err
+	}
+	if err := validateSteps("after", c.After); err != nil {
+		return err
+	}
 	if err := validateSteps("setup", c.Setup); err != nil {
 		return err
 	}
@@ -111,6 +171,24 @@ func (c *Campaign) validate() error {
 		if err := c.Judge.Validate(); err != nil {
 			return fmt.Errorf("judge: %w", err)
 		}
+	}
+	return c.validateCostLimit()
+}
+
+// validateCostLimit rejects a cost limit that could never see the spending,
+// because that would be false comfort.
+func (c *Campaign) validateCostLimit() error {
+	if c.Limits.Cost == 0 {
+		return nil
+	}
+	if err := c.Runner.ValidateCost(); err != nil {
+		return fmt.Errorf("limits.cost: run: %w", err)
+	}
+	if c.Judge == nil {
+		return nil
+	}
+	if err := c.Judge.ValidateCost(); err != nil {
+		return fmt.Errorf("limits.cost: judge: %w", err)
 	}
 	return nil
 }
@@ -135,15 +213,28 @@ func (c *Campaign) loadScenarios(dir string) error {
 			return err
 		}
 		for _, path := range matches {
-			if loaded[path] {
+			if loaded[path] || c.excluded(dir, path) {
 				continue
 			}
 			loaded[path] = true
 
-			s, err := loadScenario(path, c)
+			s, err := loadScenario(path)
 			if err != nil {
 				return fmt.Errorf("scenario %s: %w", path, err)
 			}
+			if !c.selected(s.Tags) {
+				continue
+			}
+			if err := s.validate(c.Runner, c.Judge != nil); err != nil {
+				return fmt.Errorf("scenario %s: %w", path, err)
+			}
+			if s.Fixture != "" && c.Results != "" {
+				rel, err := filepath.Rel(string(s.Fixture), c.Results)
+				if err == nil && filepath.IsLocal(rel) {
+					return fmt.Errorf("results directory cannot be inside fixture %s", s.Fixture)
+				}
+			}
+			s.Path = path
 			if previous, ok := files[s.Name]; ok {
 				return fmt.Errorf("duplicate scenario %q in %s and %s", s.Name, previous, path)
 			}
@@ -159,12 +250,51 @@ func scenarioFiles(dir, selector string) ([]string, error) {
 	if strings.TrimSpace(selector) == "" {
 		return nil, errors.New("empty scenario selector")
 	}
-	matches, err := filepath.Glob(resolvePath(dir, selector))
+	root, pattern := splitPattern(dir, selector)
+	matches, err := doublestar.Glob(os.DirFS(root), pattern, doublestar.WithFilesOnly(), doublestar.WithNoFollow())
 	if err != nil {
 		return nil, fmt.Errorf("scenario pattern %q: %w", selector, err)
 	}
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("no scenarios match %q", selector)
 	}
+	for i, match := range matches {
+		matches[i] = filepath.Join(root, filepath.FromSlash(match))
+	}
+	slices.Sort(matches)
 	return matches, nil
+}
+
+func (c *Campaign) excluded(dir, path string) bool {
+	for _, exclusion := range c.Exclude {
+		root, pattern := splitPattern(dir, exclusion)
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if match, _ := doublestar.Match(pattern, filepath.ToSlash(rel)); match {
+			return true
+		}
+	}
+	return false
+}
+
+// splitPattern separates the directories that lead a pattern from the rest of
+// it and resolves them against the directory of the campaign. Only the rest is
+// matched as a pattern. The directory of the campaign is thus taken literally,
+// whatever its name contains, and a pattern can start with "..".
+func splitPattern(dir, pattern string) (root, rest string) {
+	base, rest := doublestar.SplitPattern(filepath.ToSlash(filepath.Clean(pattern)))
+	return resolvePath(dir, filepath.FromSlash(base)), rest
+}
+
+func (c *Campaign) selected(tags []string) bool {
+	include := len(c.Tags.Include) == 0
+	for _, tag := range tags {
+		if slices.Contains(c.Tags.Exclude, tag) {
+			return false
+		}
+		include = include || slices.Contains(c.Tags.Include, tag)
+	}
+	return include
 }

@@ -1,3 +1,4 @@
+tags: [offline]
 input: Hello, world!
 expect:
   equals: HELLO, WORLD!

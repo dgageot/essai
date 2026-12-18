@@ -70,7 +70,7 @@ func TestExamples(t *testing.T) {
 	t.Chdir("../..")
 	for _, file := range []string{
 		"examples/uppercase.yaml", "examples/codex.yaml", "examples/docker.yaml", "examples/docker-agent.yaml",
-		"examples/pi.yaml", "examples/sbx.yaml", "examples/judge.yaml",
+		"examples/parallel.yaml", "examples/pi.yaml", "examples/sbx.yaml", "examples/judge.yaml",
 	} {
 		var out bytes.Buffer
 		err := Run(t.Context(), []string{"validate", file}, &out)

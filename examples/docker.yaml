@@ -1,6 +1,6 @@
 scenarios: [scenarios/file-task.yaml]
 
-setup:
+before:
   - [sh, -c, 'docker image inspect alpine:3 >/dev/null 2>&1 || docker pull alpine:3']
 
 run:

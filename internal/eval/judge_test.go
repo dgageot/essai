@@ -1,13 +1,11 @@
 package eval
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,40 +32,24 @@ judge:
 
 func TestIndividualJudgeUsage(t *testing.T) {
 	var usage agent.Usage
-	var calls, phases int
-	checked := false
+	var calls int
 	g := grader{
-		exec: func(context.Context, []string, string) (string, error) {
-			checked = true
-			return "", nil
-		},
-		onJudge: func() {
-			assert.True(t, checked)
-			assert.Zero(t, calls)
-			phases++
-		},
 		judge:      &agent.Config{Output: "json", Command: []string{"printf", "%s", `{"response":"{\"reason\":\"unsure\"}","input_tokens":5,"output_tokens":2,"cost":0.1}`}},
 		judgeCalls: &calls,
 		judgeUsage: &usage,
-		judgeSlots: make(chan struct{}, 1),
 	}
-	checks := g.score(t.Context(), Expectations{
-		Checks:   map[string][]string{"check": {"test"}},
-		Criteria: []string{"polite", "correct"},
-	})
-	require.Len(t, checks, 3)
-	assert.True(t, checks[0].Passed)
-	for _, check := range checks[1:] {
+	checks := g.criteria(t.Context(), []string{"polite", "correct"})
+	require.Len(t, checks, 2)
+	for _, check := range checks {
 		assert.Contains(t, check.Error, "must return passed and reason")
 		assert.Equal(t, "unsure", check.Reason)
 	}
-	assert.Equal(t, 1, phases)
+	// An invalid verdict still costs one call.
 	assert.Equal(t, 2, calls)
 	assert.EqualValues(t, 10, usage.InputTokens)
 	assert.EqualValues(t, 4, usage.OutputTokens)
 	require.NotNil(t, usage.Cost)
 	assert.InDelta(t, 0.2, *usage.Cost, 0.0001)
-	assert.Empty(t, g.judgeSlots)
 }
 
 func TestBatchJudge(t *testing.T) {
@@ -88,7 +70,7 @@ func TestBatchJudge(t *testing.T) {
 		judgeCalls: &calls,
 		judgeUsage: &usage,
 	}
-	checks := g.score(t.Context(), Expectations{Criteria: []string{"polite", "detailed"}})
+	checks := g.criteria(t.Context(), []string{"polite", "detailed"})
 	assert.Equal(t, []Check{
 		{Kind: kindCriteria, Name: "polite", Passed: true, Reason: "friendly"},
 		{Kind: kindCriteria, Name: "detailed", Reason: "too short"},
@@ -123,7 +105,7 @@ func TestBatchJudgeInvalidVerdicts(t *testing.T) {
 				judgeCalls: &calls,
 				judgeUsage: &usage,
 			}
-			checks := g.score(t.Context(), Expectations{Criteria: []string{"one", "two"}})
+			checks := g.criteria(t.Context(), []string{"one", "two"})
 			require.Len(t, checks, 2)
 			for _, check := range checks {
 				assert.False(t, check.Passed)
@@ -135,46 +117,11 @@ func TestBatchJudgeInvalidVerdicts(t *testing.T) {
 	}
 }
 
-func TestJudgeSlotCancellation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		slots := make(chan struct{}, 1)
-		slots <- struct{}{}
-		var calls, phases int
-		g := grader{
-			judge:      &agent.Config{Batch: true, Command: []string{"false"}},
-			judgeCalls: &calls,
-			onJudge:    func() { phases++ },
-			judgeSlots: slots,
-		}
-		var checks []Check
-		go func() { checks = g.score(ctx, Expectations{Criteria: []string{"one"}}) }()
-		synctest.Wait()
-		assert.Equal(t, 1, phases)
-		assert.Nil(t, checks)
-		cancel()
-		synctest.Wait()
-		require.Len(t, checks, 1)
-		assert.Contains(t, checks[0].Error, "context canceled")
-		assert.Zero(t, calls)
-		assert.Len(t, slots, 1)
-	})
-}
-
-func TestJudgeCommandFailureReleasesSlot(t *testing.T) {
-	var calls, phases int
-	g := grader{
-		judge:      &agent.Config{Batch: true, Command: []string{"false"}},
-		judgeSlots: make(chan struct{}, 1),
-		onJudge:    func() { phases++ },
-		judgeCalls: &calls,
-	}
-	assert.Nil(t, g.score(t.Context(), Expectations{}))
-	assert.Zero(t, phases)
-	checks := g.score(t.Context(), Expectations{Criteria: []string{"one"}})
+func TestJudgeCommandFailure(t *testing.T) {
+	var calls int
+	g := grader{judge: &agent.Config{Batch: true, Command: []string{"false"}}, judgeCalls: &calls}
+	checks := g.criteria(t.Context(), []string{"one"})
 	require.Len(t, checks, 1)
 	assert.Contains(t, checks[0].Error, "exit status")
 	assert.Equal(t, 1, calls)
-	assert.Empty(t, g.judgeSlots)
 }

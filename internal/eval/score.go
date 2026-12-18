@@ -61,13 +61,13 @@ type grader struct {
 	judge    *agent.Config
 	evidence Evidence
 
-	// The slot limit is shared across attempts. Counters belong to this attempt.
-	judgeSlots chan struct{}
-	onJudge    func()
+	// What the judge costs this attempt. All are optional.
 	judgeUsage *agent.Usage
 	judgeCalls *int
+	unpriced   *bool // Set when a verdict comes without a cost.
 }
 
+// score verifies every expectation that needs no judge.
 func (g grader) score(ctx context.Context, e Expectations) []Check {
 	response := g.evidence.Response
 
@@ -91,20 +91,19 @@ func (g grader) score(ctx context.Context, e Expectations) []Check {
 	if e.MaxCost != nil {
 		checks = append(checks, g.maxCost(*e.MaxCost))
 	}
-	for _, name := range slices.Sorted(maps.Keys(e.Checks)) {
-		checks = append(checks, g.verify(ctx, name, e.Checks[name]))
-	}
-	if len(e.Criteria) == 0 {
-		return checks
-	}
-	if g.onJudge != nil {
-		g.onJudge()
-	}
-	if g.judge.Batch {
-		return append(checks, g.judgeBatch(ctx, e.Criteria)...)
-	}
-	for _, criterion := range e.Criteria {
-		checks = append(checks, g.judgeCriterion(ctx, criterion))
+	if len(e.Checks) > 0 {
+		evidence, err := json.Marshal(g.evidence)
+		input := string(evidence)
+		for _, name := range slices.Sorted(maps.Keys(e.Checks)) {
+			if ctx.Err() != nil {
+				return checks
+			}
+			if err != nil {
+				checks = append(checks, Check{Kind: kindCheck, Name: name, Error: err.Error()})
+				continue
+			}
+			checks = append(checks, g.verify(ctx, name, e.Checks[name], input))
+		}
 	}
 	return checks
 }
@@ -146,13 +145,9 @@ func (g grader) maxCost(limit float64) Check {
 // verify runs a check command with the evidence as its standard input.
 // Exit status 1 means that the expectation failed. Any other failure means
 // that the check itself could not run.
-func (g grader) verify(ctx context.Context, name string, command []string) Check {
+func (g grader) verify(ctx context.Context, name string, command []string, input string) Check {
 	check := Check{Kind: kindCheck, Name: name}
-	evidence, err := json.Marshal(g.evidence)
-	if err != nil {
-		return check.errored(err)
-	}
-	stdout, err := g.exec(ctx, command, string(evidence))
+	stdout, err := g.exec(ctx, command, input)
 	check.Reason = strings.TrimSpace(stdout)
 
 	var exit *exec.ExitError

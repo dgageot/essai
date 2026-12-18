@@ -1,3 +1,4 @@
+tags: [offline]
 name: preserve numbers
 input: order 42
 expect:

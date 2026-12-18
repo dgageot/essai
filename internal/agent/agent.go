@@ -55,6 +55,18 @@ var decoders = map[string]decoder{
 	"docker-agent": decodeDockerAgent,
 }
 
+// costFormats are the output formats that can carry the cost of an answer.
+// Plain text cannot, and Codex only reports tokens.
+var costFormats = []string{"docker-agent", "json"}
+
+// ValidateCost checks that the output format can report what an answer costs.
+func (c Config) ValidateCost() error {
+	if slices.Contains(costFormats, c.format()) {
+		return nil
+	}
+	return fmt.Errorf("output %q does not report costs: use %s", c.format(), strings.Join(costFormats, " or "))
+}
+
 // Validate checks the command, output format, and concurrency limit.
 func (c Config) Validate() error {
 	if err := workspace.ValidateCommand(c.Command); err != nil {

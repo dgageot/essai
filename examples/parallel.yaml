@@ -1,0 +1,19 @@
+# Offline example: no model, credentials or container runtime required.
+scenarios: [scenarios/uppercase/**/*.yaml]
+tags:
+  include: [offline]
+  exclude: [slow]
+
+run:
+  command: [tr, '{args}', a-z, A-Z]
+
+concurrency: 3
+repeat: 3
+timeout: 10s
+limits:
+  duration: 1m
+  errors: 3
+  rate: 20
+
+output: jsonl
+results: ../.essai/results

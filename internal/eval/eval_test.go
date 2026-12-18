@@ -144,3 +144,11 @@ expect:
 	assert.Equal(t, 1, s.Criteria)
 	assert.Equal(t, 1, s.CriteriaPassed)
 }
+
+func summarize(k int, results []Result) Summary {
+	a := newAccumulator(k, nil)
+	for _, r := range results {
+		a.add(r)
+	}
+	return a.finish(0, "")
+}

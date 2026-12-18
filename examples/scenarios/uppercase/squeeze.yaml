@@ -1,3 +1,4 @@
+tags: [offline]
 input: loooong
 args: [-s]
 expect:

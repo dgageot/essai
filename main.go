@@ -19,8 +19,12 @@ const (
 )
 
 func main() {
+	// A reader that closes the report early must not kill the process: the
+	// write fails instead, and the campaign stops and tears down as usual.
+	signal.Ignore(syscall.SIGPIPE)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := exitCode(cli.Run(ctx, os.Args[1:], os.Stdout))
+	code := exitCode(cli.RunWithProgress(ctx, os.Args[1:], os.Stdout, os.Stderr))
 	stop()
 	os.Exit(code)
 }

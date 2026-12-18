@@ -12,8 +12,9 @@ Keep agents and execution environments configurable through YAML. Prefer command
 
 ## Development
 
-- `main.go`: signals and process exit. `internal/cli`: commands and reports. `internal/eval`: one file per artifact above, then execution (`run.go`) and scoring (`score.go`, `summary.go`). Tests sit next to the file that they cover. `internal/agent`: commands and output formats. `internal/workspace`: processes and temporary files.
+- `main.go`: signals and process exit. `internal/cli`: commands and reports. `internal/eval`: one file per artifact above, then execution (`scheduler.go`, `run.go`) and scoring (`score.go`, `summary.go`). Tests sit next to the file that they cover. `internal/results`: saved runs, recovery, and comparisons. `internal/agent`: commands and output formats. `internal/workspace`: processes and temporary files.
 - Validate the whole campaign before running commands. Always run teardown after setup starts, even on failure or cancellation. Distinguish failed expectations from execution errors.
+- Keep campaign data immutable during execution. Only the coordinator updates progress, results, and summaries. See `README.md` for concurrency and recovery semantics.
 - Update examples and tests when the YAML format changes. Run `gogo --force` to build, lint, and test with the race detector.
 - Run `gogo format` to format Go files and `gogo lint` to run golangci-lint, the shared rubocop-go rules, and `go mod tidy --diff`.
 - Use `gogo run -- examples/uppercase.yaml` for an offline test. Use `gogo validate -- examples/codex.yaml` to check a campaign without calling a model.

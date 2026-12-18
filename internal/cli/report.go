@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
+	"time"
 
 	"essai/internal/eval"
 )
@@ -40,20 +43,48 @@ func (p *printer) result(r eval.Result) {
 	}
 }
 
-// summary prints the totals on one line. It omits the metrics that do not apply.
 func (p *printer) summary(s eval.Summary) {
-	p.printf("%d/%d passed, %d errors, %d/%d checks", s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks)
+	if s.Reused > 0 {
+		p.printf("Reused %d saved attempts\n", s.Reused)
+	}
+	if !s.Complete {
+		p.printf("INCOMPLETE: %d/%d started, %d interrupted, %d not started\n", s.Runs, s.Planned, s.Interrupted, s.NotStarted)
+	}
+	p.printf("%d/%d passed, %d failed, %d errors, %d/%d checks", s.Passed, s.Runs, s.Failed, s.Errors, s.ChecksPassed, s.Checks)
 	if s.MeanToolF1 != nil {
 		p.printf(", tool F1 %.1f%%", *s.MeanToolF1*100)
 	}
 	if s.Criteria > 0 {
 		p.printf(", criteria %d/%d", s.CriteriaPassed, s.Criteria)
 	}
-	if s.ReportedCost != nil {
-		p.printf(", reported cost $%.6f", *s.ReportedCost)
-	}
-	if s.K > 1 {
-		p.printf(", pass@%d %.1f%%, pass^%d %.1f%%", s.K, s.PassAtK*100, s.K, s.PassAllK*100)
-	}
 	p.printf("\n")
+	if s.K > 1 && s.Complete {
+		p.printf("Reliability: pass@%d %.1f%%, pass^%d %.1f%%, %d flaky, %d inconclusive\n", s.K, s.PassAtK*100, s.K, s.PassAllK*100, s.Flaky, s.Inconclusive)
+	}
+	p.printf("Time: %s wall, %dms median, %dms p95, %.1f attempts/min\n", time.Duration(s.WallMS)*time.Millisecond, s.MedianMS, s.P95MS, s.PerMinute)
+	if s.InputTokens+s.OutputTokens > 0 || s.JudgeCalls > 0 || s.TotalCost != nil {
+		p.printf("Usage: agent %d in/%d out, judge %d calls (%d in/%d out)", s.InputTokens, s.OutputTokens, s.JudgeCalls, s.JudgeUsage.InputTokens, s.JudgeUsage.OutputTokens)
+		if s.ReportedCost != nil {
+			p.printf(", agent $%.6f", *s.ReportedCost)
+		}
+		if s.JudgeUsage.Cost != nil {
+			p.printf(", judge $%.6f", *s.JudgeUsage.Cost)
+		}
+		if s.TotalCost != nil {
+			p.printf(", reported cost $%.6f", *s.TotalCost)
+		}
+		p.printf("\n")
+	}
+	for _, item := range s.Scenarios {
+		if item.Status == "passed" || item.Runs == 0 {
+			continue
+		}
+		p.printf("  %s: %s (%d/%d passed)\n", item.Name, item.Status, item.Passed, item.Runs)
+		for _, name := range slices.Sorted(maps.Keys(item.Failures)) {
+			p.printf("    %dx %s\n", item.Failures[name], name)
+		}
+	}
+	for _, group := range slices.Sorted(maps.Keys(s.ErrorGroups)) {
+		p.printf("  %s: %d errors\n", group, s.ErrorGroups[group])
+	}
 }

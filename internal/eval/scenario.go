@@ -17,6 +17,8 @@ import (
 // Scenario is one task: what to ask, the files to start from, and what to
 // expect. It can run in any campaign.
 type Scenario struct {
+	Path    string       `yaml:"-"`
+	Tags    []string     `yaml:"tags"`
 	Name    string       `yaml:"name"`
 	Input   string       `yaml:"input"`
 	Args    []string     `yaml:"args"`
@@ -36,9 +38,9 @@ type Expectations struct {
 	Checks      map[string][]string `yaml:"checks"`
 }
 
-// loadScenario reads one scenario and checks that the campaign can run it.
+// loadScenario reads one scenario before campaign filtering and validation.
 // The name defaults to the file name. Paths are relative to the file.
-func loadScenario(path string, c *Campaign) (Scenario, error) {
+func loadScenario(path string) (Scenario, error) {
 	var s Scenario
 	if err := readYAML(path, &s); err != nil {
 		return Scenario{}, err
@@ -48,9 +50,6 @@ func loadScenario(path string, c *Campaign) (Scenario, error) {
 	s.Fixture = s.Fixture.resolve(dir)
 	for _, command := range s.Expect.Checks {
 		resolveCommand(dir, command)
-	}
-	if err := s.validate(c.Runner, c.Judge != nil); err != nil {
-		return Scenario{}, err
 	}
 	return s, nil
 }

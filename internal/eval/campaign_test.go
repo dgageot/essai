@@ -39,6 +39,53 @@ scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
 	assert.Equal(t, []string{"c", "a", "b"}, names)
 }
 
+// scenarioNames loads a campaign and returns its scenarios in order.
+func scenarioNames(t *testing.T, campaign string) []string {
+	t.Helper()
+	c, err := Load(campaign)
+	require.NoError(t, err)
+	var names []string
+	for _, s := range c.Scenarios {
+		names = append(names, s.Name)
+	}
+	return names
+}
+
+func TestCampaignDirectoryIsNotAPattern(t *testing.T) {
+	for _, name := range []string{"evals {v2}", "evals [v2]", "{a,b}", "plain"} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			dir := filepath.Join(parent, name)
+			for _, file := range []string{
+				"cases/a.yaml", "cases/slow.yaml", "cases/deep/b.yaml", "cases/deep/skip/c.yaml",
+				"../shared/d.yaml", "../shared/e.yaml",
+			} {
+				path := filepath.Join(dir, file)
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+				write(t, filepath.Dir(path), filepath.Base(path), "input: hi\nexpect: {equals: hi}")
+			}
+			names := scenarioNames(t, write(t, dir, "campaign.yaml", `run: {command: [cat]}
+scenarios: [cases/a.yaml, 'cases/**/*.yaml', '../shared/*.yaml']
+exclude: [cases/slow.yaml, 'cases/deep/skip/**', ../shared/e.yaml]`))
+			assert.Equal(t, []string{"a", "b", "d"}, names)
+		})
+	}
+}
+
+func TestAbsoluteScenarioPatterns(t *testing.T) {
+	dir := t.TempDir()
+	cases := filepath.Join(dir, "cases")
+	require.NoError(t, os.Mkdir(cases, 0o700))
+	for _, name := range []string{"a", "b", "c"} {
+		write(t, cases, name+".yaml", "input: hi\nexpect: {equals: hi}")
+	}
+	names := scenarioNames(t, write(t, t.TempDir(), "campaign.yaml", "run: {command: [cat]}\n"+
+		"scenarios: ['"+filepath.Join(cases, "*.yaml")+"', '"+filepath.Join(cases, "c.yaml")+"']\n"+
+		"exclude: ['"+filepath.Join(cases, "b.yaml")+"', a.yaml]"))
+	// A relative exclusion only applies below the campaign.
+	assert.Equal(t, []string{"a", "c"}, names)
+}
+
 func TestInvalidCampaigns(t *testing.T) {
 	const agent = "run: {command: [cat]}\n"
 	const scenarios = "scenarios: [hi.yaml]\n"
@@ -82,4 +129,60 @@ scenarios: [ready.yaml]`))
 	report := c.Run(t.Context(), nil)
 	require.Len(t, report.Results, 1)
 	assert.Equal(t, StatusPass, report.Results[0].Status)
+}
+
+func TestFilterScenarios(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "cases", "nested", "deep")
+	require.NoError(t, os.MkdirAll(sub, 0o700))
+	write(t, sub, "good.yaml", "input: hi\ntags: [coding]\nexpect: {equals: hi}")
+	write(t, sub, "slow.yaml", "input: hi\ntags: [coding, slow]\nexpect: {equals: hi}")
+	write(t, sub, "ignored.yaml", "invalid: definition")
+	write(t, dir, "cases/other.yaml", "input: hi\ntags: [other]\nexpect: {equals: hi}")
+	c, err := Load(write(t, dir, "campaign.yaml", `scenarios: [cases/**/*.yaml]
+exclude: [cases/**/ignored.yaml]
+tags:
+  include: [coding]
+  exclude: [slow]
+run: {command: [cat]}`))
+	require.NoError(t, err)
+	require.Len(t, c.Scenarios, 1)
+	assert.Equal(t, "good", c.Scenarios[0].Name)
+}
+
+func TestCostLimitNeedsReportedCosts(t *testing.T) {
+	const priced = "run: {command: [cat], output: json}\n"
+	for _, tc := range []struct{ name, config, detail string }{
+		{"text", "run: {command: [cat]}\nlimits: {cost: 1}", `run: output "text" does not report costs`},
+		{"codex", "run: {command: [cat], output: codex}\nlimits: {cost: 1}", `run: output "codex" does not report costs`},
+		{"judge", priced + "judge: {command: [cat]}\nlimits: {cost: 1}", `judge: output "text" does not report costs`},
+		{"unknown format", "run: {command: [cat], output: typo}\nlimits: {cost: 1}", "unknown output"},
+		{"not a number", priced + "limits: {cost: .nan}", "finite"},
+		{"negative", priced + "limits: {cost: -1}", "finite"},
+		{"json", priced + "limits: {cost: 1}", ""},
+		{"docker-agent", "run: {command: [cat], output: docker-agent}\njudge: {command: [cat], output: json}\nlimits: {cost: 1}", ""},
+		{"no cost limit", "run: {command: [cat], output: codex}\njudge: {command: [cat]}\nlimits: {errors: 1}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
+			_, err := Load(write(t, dir, "campaign.yaml", "scenarios: [case.yaml]\n"+tc.config))
+			if tc.detail == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.detail)
+		})
+	}
+}
+
+func TestInvalidConcurrencyAndLimits(t *testing.T) {
+	for _, line := range []string{"concurrency: 0", "concurrency: -1", "limits: {rate: -1}", "limits: {errors: -1}", "limits: {duration: -1s}", "before: [[]]", "after: [[]]", "exclude: ['[']"} {
+		t.Run(line, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
+			_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [case.yaml]\n"+line))
+			require.Error(t, err)
+		})
+	}
 }

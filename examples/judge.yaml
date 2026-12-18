@@ -5,4 +5,6 @@ run:
   output: docker-agent
 
 judge:
+  batch: true
+  concurrency: 1
   command: [codex, exec, --ephemeral, --skip-git-repo-check, --sandbox, read-only, '-']
