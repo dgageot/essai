@@ -31,34 +31,35 @@ func invoke(t *testing.T, action, config string, scenarios ...string) (int, stri
 
 func TestValidateDoesNotRun(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
-	code, _, diag := invoke(t, "validate", `agents: {test: {command: [touch, '`+marker+`']}}`, "input: hi\nexpect: {equals: hi}")
+	code, _, diag := invoke(t, "validate", `setup: [[touch, '`+marker+`']]
+run: {command: [cat]}`, "input: hi\nexpect: {equals: hi}")
 	assert.Equal(t, 0, code, diag)
 	assert.NoFileExists(t, marker)
 }
 
 func TestJSONReport(t *testing.T) {
-	code, out, diag := invoke(t, "run", `agents:
-  broken: {command: [sh, -c, 'echo oops >&2; exit 3']}
-  echo: {command: [cat]}
+	code, out, diag := invoke(t, "run", `run:
+  command: [sh, -c, 'input=$(cat); if [ "$input" = broken ]; then echo oops >&2; exit 3; fi; echo "$input"']
 repeat: 2
 output: json`,
+		"input: broken\nexpect: {equals: anything}",
 		"input: hello\nexpect: {equals: hello}",
 		"input: bye\nexpect: {not_contains: [bye]}")
 	assert.Equal(t, 2, code)
 	assert.Empty(t, diag)
 	var report eval.Report
 	require.NoError(t, json.Unmarshal([]byte(out), &report))
-	require.Len(t, report.Results, 8)
+	require.Len(t, report.Results, 6)
 	assert.Contains(t, report.Results[0].Error, "oops")
-	require.Len(t, report.Summaries, 2)
-	assert.Equal(t, 4, report.Summaries[0].Errors)
-	assert.Equal(t, 2, report.Summaries[1].Passed)
-	assert.Equal(t, 4, report.Summaries[1].Checks)
-	assert.Equal(t, 2, report.Summaries[1].ChecksPassed)
+	assert.Equal(t, 6, report.Summary.Runs)
+	assert.Equal(t, 2, report.Summary.Errors)
+	assert.Equal(t, 2, report.Summary.Passed)
+	assert.Equal(t, 4, report.Summary.Checks)
+	assert.Equal(t, 2, report.Summary.ChecksPassed)
 }
 
 func TestFailedCheck(t *testing.T) {
-	code, out, diag := invoke(t, "run", `agents: {echo: {command: [cat]}}`, "input: hi\nexpect: {equals: hello}")
+	code, out, diag := invoke(t, "run", `run: {command: [cat]}`, "input: hi\nexpect: {equals: hello}")
 	assert.Equal(t, 1, code, diag)
 	assert.Contains(t, out, `equals "hello"`)
 	assert.Contains(t, out, "0/1 passed")
@@ -67,7 +68,7 @@ func TestFailedCheck(t *testing.T) {
 func TestExamples(t *testing.T) {
 	for _, file := range []string{
 		"examples/uppercase.yaml", "examples/codex.yaml", "examples/docker.yaml", "examples/docker-agent.yaml",
-		"examples/compare.yaml", "examples/sbx.yaml", "examples/judge.yaml",
+		"examples/pi.yaml", "examples/sbx.yaml", "examples/judge.yaml",
 	} {
 		var out, diag bytes.Buffer
 		code := cli(t.Context(), []string{"validate", file}, &out, &diag)
@@ -89,7 +90,7 @@ func TestMissingDefaultCampaign(t *testing.T) {
 
 func TestProjectDefaultCampaign(t *testing.T) {
 	t.Chdir(t.TempDir())
-	require.NoError(t, os.WriteFile("essai.yaml", []byte(`agents: {echo: {command: [cat]}}
+	require.NoError(t, os.WriteFile("essai.yaml", []byte(`run: {command: [cat]}
 scenarios: [hi.yaml]`), 0o600))
 	require.NoError(t, os.WriteFile("hi.yaml", []byte("input: hi\nexpect: {equals: hi}"), 0o600))
 	var out, diag bytes.Buffer
@@ -100,12 +101,13 @@ scenarios: [hi.yaml]`), 0o600))
 
 func TestInvalidScenarioStopsCampaignBeforeFirstRun(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
-	code, out, diag := invoke(t, "run", `agents: {test: {command: [touch, '`+marker+`']}}`,
+	code, out, diag := invoke(t, "run", `setup: [[touch, '`+marker+`']]
+run: {command: [cat]}`,
 		"input: hi\nexpect: {equals: hi}",
-		"input: bye\nexpect: {checks: [unknown]}")
+		"input: bye\nexpect: {checks: {lint: []}}")
 	assert.Equal(t, 2, code)
 	assert.Empty(t, out)
 	assert.Contains(t, diag, "case-1.yaml")
-	assert.Contains(t, diag, "unknown check")
+	assert.Contains(t, diag, "non-empty command")
 	assert.NoFileExists(t, marker)
 }

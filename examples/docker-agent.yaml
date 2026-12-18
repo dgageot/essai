@@ -1,7 +1,7 @@
-agents:
-  assistant:
-    command: [docker, agent, run, --exec, --json, --safety, restricted, '{config_dir}/assistant.yaml', '-']
-    output: docker-agent
 scenarios:
   - scenarios/questions/*.yaml
   - scenarios/ready.yaml
+
+run:
+  command: [docker, agent, run, --exec, --json, --safety, restricted, '{config_dir}/agents/assistant.yaml', '-']
+  output: docker-agent

@@ -1,6 +1,7 @@
-agents:
-  uppercase:
-    command: [tr, '{args}', a-z, A-Z]
+scenarios: [scenarios/uppercase/*.yaml]
+
+run:
+  command: [tr, '{args}', a-z, A-Z]
+
 timeout: 10s
 repeat: 2
-scenarios: [scenarios/uppercase/*.yaml]

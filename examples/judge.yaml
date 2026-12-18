@@ -1,8 +1,8 @@
-agents:
-  docker-agent:
-    command: [docker, agent, run, --exec, --json, --safety, restricted, minimal, '-']
-    output: docker-agent
+scenarios: [scenarios/bind-mount.yaml]
+
+run:
+  command: [docker, agent, run, --exec, --json, --safety, restricted, minimal, '-']
+  output: docker-agent
+
 judge:
   command: [codex, exec, --ephemeral, --skip-git-repo-check, --sandbox, read-only, '-']
-scenarios:
-  - scenarios/bind-mount.yaml

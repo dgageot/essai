@@ -1,10 +1,15 @@
-agents:
-  codex:
-    command: [codex, exec, --json, --skip-git-repo-check, '-']
-    output: codex
-sandbox:
-  create: [sbx, --no-input, create, --name, '{name}', codex, '{workspace}']
-  exec: [sbx, exec, -i, --no-progress, -w, '{workspace}', '{name}']
-  remove: [sbx, rm, --force, '{name}']
 scenarios: [scenarios/questions/*.yaml]
+
+setup:
+  - [sbx, --no-input, create, --name, '{name}', codex, '{workspace}']
+
+run:
+  command: [sbx, exec, -i, --no-progress, -w, '{workspace}', '{name}', codex, exec, --json, --skip-git-repo-check, '-']
+  output: codex
+
+check_prefix: [sbx, exec, -i, --no-progress, -w, '{workspace}', '{name}']
+
+teardown:
+  - [sbx, rm, --force, '{name}']
+
 timeout: 10m

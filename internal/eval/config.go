@@ -12,19 +12,20 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"essai/internal/agent"
-	"essai/internal/sandbox"
+	"essai/internal/workspace"
 )
 
 type Campaign struct {
-	Agents    map[string]agent.Config `yaml:"agents"`
-	Sandbox   *sandbox.Config         `yaml:"sandbox"`
-	Judge     *agent.Config           `yaml:"judge"`
-	Timeout   time.Duration           `yaml:"timeout"`
-	Repeat    int                     `yaml:"repeat"`
-	Output    string                  `yaml:"output"`
-	Checks    map[string][]string     `yaml:"checks"`
-	Selectors []string                `yaml:"scenarios"`
-	Scenarios []Scenario              `yaml:"-"`
+	Setup       [][]string    `yaml:"setup"`
+	Runner      agent.Config  `yaml:"run"`
+	Teardown    [][]string    `yaml:"teardown"`
+	CheckPrefix []string      `yaml:"check_prefix"`
+	Judge       *agent.Config `yaml:"judge"`
+	Timeout     time.Duration `yaml:"timeout"`
+	Repeat      int           `yaml:"repeat"`
+	Output      string        `yaml:"output"`
+	Selectors   []string      `yaml:"scenarios"`
+	Scenarios   []Scenario    `yaml:"-"`
 }
 
 func Load(path string) (*Campaign, error) {
@@ -36,17 +37,16 @@ func Load(path string) (*Campaign, error) {
 	if err != nil {
 		return nil, err
 	}
-	resolveSandbox(dir, c.Sandbox)
-	for _, a := range c.Agents {
-		resolveSandbox(dir, a.Sandbox)
-		resolveCommand(dir, a.Command)
+	resolveCommand(dir, c.Runner.Command)
+	resolveCommand(dir, c.CheckPrefix)
+	for _, command := range c.Setup {
+		resolveCommand(dir, command)
+	}
+	for _, command := range c.Teardown {
+		resolveCommand(dir, command)
 	}
 	if c.Judge != nil {
-		resolveSandbox(dir, c.Judge.Sandbox)
 		resolveCommand(dir, c.Judge.Command)
-	}
-	for _, command := range c.Checks {
-		resolveCommand(dir, command)
 	}
 	if err := c.validate(); err != nil {
 		return nil, err
@@ -55,14 +55,6 @@ func Load(path string) (*Campaign, error) {
 		return nil, err
 	}
 	return &c, nil
-}
-
-func resolveSandbox(dir string, box *sandbox.Config) {
-	if box != nil {
-		resolveCommand(dir, box.Create)
-		resolveCommand(dir, box.Exec)
-		resolveCommand(dir, box.Remove)
-	}
 }
 
 // Resolve paths before moving into a fresh workspace. Do not rewrite script bodies.
@@ -87,28 +79,22 @@ func (c *Campaign) validate() error {
 	if len(c.Selectors) == 0 {
 		return errors.New("at least one scenario is required")
 	}
-	for name, command := range c.Checks {
-		if strings.TrimSpace(name) == "" {
-			return errors.New("empty check name")
-		}
-		if err := sandbox.ValidateCommand(command); err != nil {
-			return fmt.Errorf("check %q: %w", name, err)
+	if err := c.Runner.Validate(); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+	if c.CheckPrefix != nil {
+		if err := workspace.ValidateCommand(c.CheckPrefix); err != nil {
+			return fmt.Errorf("check_prefix: %w", err)
 		}
 	}
-	if len(c.Agents) == 0 {
-		return errors.New("at least one agent is required")
-	}
-	for name, a := range c.Agents {
-		if strings.TrimSpace(name) == "" {
-			return errors.New("empty agent name")
-		}
-		if err := a.Validate(); err != nil {
-			return fmt.Errorf("agent %q: %w", name, err)
+	for i, command := range c.Setup {
+		if err := workspace.ValidateCommand(command); err != nil {
+			return fmt.Errorf("setup step %d: %w", i+1, err)
 		}
 	}
-	if c.Sandbox != nil {
-		if err := c.Sandbox.Validate(); err != nil {
-			return fmt.Errorf("sandbox: %w", err)
+	for i, command := range c.Teardown {
+		if err := workspace.ValidateCommand(command); err != nil {
+			return fmt.Errorf("teardown step %d: %w", i+1, err)
 		}
 	}
 	if c.Judge != nil {

@@ -1,11 +1,11 @@
-agents:
-  uppercase:
-    command: [sh, -c, 'tr a-z A-Z < input.txt > output.txt && echo output.txt']
-sandbox:
-  create: [docker, run, -d, --name, '{name}', --network, none, -v, '{workspace}:/work', -w, /work, alpine:3, sleep, infinity]
-  exec: [docker, exec, -i, '{name}']
-  remove: [docker, rm, -f, '{name}']
-checks:
-  converted: [sh, -c, 'test -f output.txt && printf "HELLO\n" | cmp - output.txt']
-  original unchanged: [sh, -c, 'test -f input.txt && printf "hello\n" | cmp - input.txt']
 scenarios: [scenarios/file-task.yaml]
+
+setup:
+  - [sh, -c, 'docker image inspect alpine:3 >/dev/null 2>&1 || docker pull alpine:3']
+
+run:
+  command: [docker, run, --name, '{name}', --network=none, '-v', '{workspace}:/work', -w, /work,
+            alpine:3, sh, -c, 'tr a-z A-Z < input.txt > output.txt && echo output.txt']
+
+teardown:
+  - [docker, rm, -f, '{name}']

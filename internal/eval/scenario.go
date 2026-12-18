@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"essai/internal/workspace"
 )
 
 type Scenario struct {
@@ -21,14 +23,14 @@ type Scenario struct {
 }
 
 type Expectations struct {
-	Equals      *string  `yaml:"equals"`
-	Contains    []string `yaml:"contains"`
-	NotContains []string `yaml:"not_contains"`
-	Regex       []string `yaml:"regex"`
-	Tools       []string `yaml:"tools"`
-	MaxCost     *float64 `yaml:"max_cost"`
-	Criteria    []string `yaml:"criteria"`
-	Checks      []string `yaml:"checks"`
+	Equals      *string             `yaml:"equals"`
+	Contains    []string            `yaml:"contains"`
+	NotContains []string            `yaml:"not_contains"`
+	Regex       []string            `yaml:"regex"`
+	Tools       []string            `yaml:"tools"`
+	MaxCost     *float64            `yaml:"max_cost"`
+	Criteria    []string            `yaml:"criteria"`
+	Checks      map[string][]string `yaml:"checks"`
 }
 
 func loadScenario(path string, c *Campaign) (Scenario, error) {
@@ -43,14 +45,15 @@ func loadScenario(path string, c *Campaign) (Scenario, error) {
 	if s.Expect.empty() {
 		return s, errors.New("no checks")
 	}
+	for _, command := range s.Expect.Checks {
+		resolveCommand(filepath.Dir(path), command)
+	}
 	if err := s.Expect.validate(c); err != nil {
 		return s, fmt.Errorf("expect: %w", err)
 	}
 	if len(s.Args) > 0 {
-		for name, a := range c.Agents {
-			if !slices.Contains(a.Command, "{args}") {
-				return s, fmt.Errorf("agent %q needs an {args} argument", name)
-			}
+		if !slices.Contains(c.Runner.Command, "{args}") {
+			return s, errors.New("run.command needs an {args} argument")
 		}
 		for _, arg := range s.Args {
 			if strings.ContainsRune(arg, 0) {
@@ -98,15 +101,13 @@ func (e Expectations) validate(c *Campaign) error {
 			return err
 		}
 	}
-	seen := map[string]bool{}
-	for _, name := range e.Checks {
-		if _, ok := c.Checks[name]; !ok {
-			return fmt.Errorf("unknown check %q", name)
+	for name, command := range e.Checks {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("empty check name")
 		}
-		if seen[name] {
-			return fmt.Errorf("duplicate check %q", name)
+		if err := workspace.ValidateCommand(command); err != nil {
+			return fmt.Errorf("check %q: %w", name, err)
 		}
-		seen[name] = true
 	}
 	return nil
 }

@@ -18,12 +18,12 @@ import (
 const usage = `Usage: essai run [campaign.yaml]
        essai validate [campaign.yaml]
 
-Run each agent on all scenarios, or check the YAML without running commands.
+Run one campaign, or check the YAML without running commands.
 The campaign lists scenario files or patterns relative to its directory.
 Each file defines one scenario. Fixture paths are relative to that file.
 If you omit the path, Essai looks for essai.yaml in the current directory.
-Agents and judges use the campaign sandbox unless they specify their own.
-Without a sandbox, commands run on this computer. Only use trusted YAML files.
+Each attempt uses a fresh directory: setup, run, checks, teardown.
+Scenario checks run locally unless you set check_prefix. Only use trusted YAML files.
 Exit codes: 0 passed, 1 failed checks, 2 configuration or execution error.`
 
 func main() {
@@ -76,7 +76,7 @@ func runCLI(ctx context.Context, args []string, out *printer, diagnostics io.Wri
 		return 2
 	}
 	if args[0] == "validate" {
-		out.printf("Valid: %d agents, %d scenarios, %d runs\n", len(c.Agents), len(c.Scenarios), len(c.Agents)*len(c.Scenarios)*c.Repeat)
+		out.printf("Valid: %d scenarios, %d runs\n", len(c.Scenarios), len(c.Scenarios)*c.Repeat)
 		return 0
 	}
 	code := 0
@@ -99,9 +99,7 @@ func runCLI(ctx context.Context, args []string, out *printer, diagnostics io.Wri
 			return 2
 		}
 	} else {
-		for _, s := range report.Summaries {
-			printSummary(out, s)
-		}
+		printSummary(out, report.Summary)
 	}
 	if ctx.Err() != nil {
 		_, _ = fmt.Fprintln(diagnostics, ctx.Err())
@@ -111,7 +109,7 @@ func runCLI(ctx context.Context, args []string, out *printer, diagnostics io.Wri
 }
 
 func printResult(out *printer, r eval.Result) {
-	out.printf("%-5s %s / %s #%d (%dms)\n", strings.ToUpper(r.Status), r.Agent, r.Scenario, r.Attempt, r.DurationMS)
+	out.printf("%-5s %s #%d (%dms)\n", strings.ToUpper(r.Status), r.Scenario, r.Attempt, r.DurationMS)
 	if r.Error != "" {
 		out.printf("  %s\n", r.Error)
 	}
@@ -128,7 +126,7 @@ func printResult(out *printer, r eval.Result) {
 }
 
 func printSummary(out *printer, s eval.Summary) {
-	out.printf("%s: %d/%d passed, %d errors, %d/%d checks", s.Agent, s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks)
+	out.printf("%d/%d passed, %d errors, %d/%d checks", s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks)
 	if s.MeanToolF1 != nil {
 		out.printf(", tool F1 %.1f%%", *s.MeanToolF1*100)
 	}

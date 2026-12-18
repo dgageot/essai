@@ -28,7 +28,7 @@ func run(t *testing.T, campaign, scenario string) Result {
 	return report.Results[0]
 }
 
-func TestScenarioFixtureAndCampaignChecks(t *testing.T) {
+func TestScenarioFixtureAndChecks(t *testing.T) {
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "cases")
 	fixture := filepath.Join(sub, "files")
@@ -39,14 +39,12 @@ input: Greet me
 fixture: files
 expect:
   equals: hello
-  checks: [reply, original]
+  checks:
+    reply: [grep, -q, '"response":"hello"']
+    original: [cmp, greeting, '{config_dir}/files/greeting']
 `)
-	c, err := Load(write(t, dir, "essai.yaml", `agents:
-  greet:
-    command: [cat, greeting]
-checks:
-  reply: [grep, -q, '"response":"hello"']
-  original: [test, -f, greeting]
+	c, err := Load(write(t, dir, "essai.yaml", `run:
+  command: [cat, greeting]
 scenarios: [cases/greet.yaml]
 `))
 	require.NoError(t, err)
@@ -56,7 +54,7 @@ scenarios: [cases/greet.yaml]
 	require.Len(t, report.Results, 1)
 	assert.Equal(t, "pass", report.Results[0].Status)
 	assert.Equal(t, "Say hello", report.Results[0].Scenario)
-	assert.Equal(t, 3, report.Summaries[0].ChecksPassed)
+	assert.Equal(t, 3, report.Summary.ChecksPassed)
 }
 
 func TestScenarioPatterns(t *testing.T) {
@@ -67,7 +65,7 @@ func TestScenarioPatterns(t *testing.T) {
 		write(t, cases, name+".yaml", `input: hi
 expect: {equals: hi}`)
 	}
-	c, err := Load(write(t, dir, "campaign.yaml", `agents: {echo: {command: [cat]}}
+	c, err := Load(write(t, dir, "campaign.yaml", `run: {command: [cat]}
 scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
 	require.NoError(t, err)
 	report := c.Run(t.Context(), nil)
@@ -79,18 +77,21 @@ scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
 }
 
 func TestInvalidCampaigns(t *testing.T) {
-	const agent = "agents: {echo: {command: [cat]}}\n"
+	const agent = "run: {command: [cat]}\n"
 	const scenarios = "scenarios: [hi.yaml]\n"
 	for _, tc := range []struct{ name, config, detail string }{
 		{"unknown field", agent + scenarios + "repeta: 3", "repeta"},
-		{"unknown agent format", "agents: {echo: {command: [cat], output: typo}}\n" + scenarios, "unknown output"},
-		{"bad sandbox", agent + scenarios + "sandbox: {create: [true], exec: [env]}", "create and remove"},
-		{"empty sandbox", agent + scenarios + "sandbox: {}", "exec"},
-		{"missing command", "agents: {missing: {}}\n" + scenarios, "command"},
-		{"no agents", scenarios, "agent"},
+		{"unknown agent format", "run: {command: [cat], output: typo}\n" + scenarios, "unknown output"},
+		{"old sandbox", agent + scenarios + "sandbox: {exec: [env]}", "sandbox"},
+		{"old agents", "agents: {echo: {command: [cat]}}\n" + scenarios, "agents"},
+		{"missing command", "run: {}\n" + scenarios, "command"},
+		{"missing run", scenarios, "run"},
+		{"empty setup command", agent + scenarios + "setup: [[]]", "setup step 1"},
+		{"empty teardown command", agent + scenarios + "teardown: [[echo], []]", "teardown step 2"},
+		{"empty check prefix", agent + scenarios + "check_prefix: []", "check_prefix"},
 		{"no scenarios", agent, "scenario"},
 		{"negative repeat", agent + scenarios + "repeat: -1", "positive"},
-		{"empty verifier", agent + scenarios + "checks: {lint: []}", "command"},
+		{"campaign checks", agent + scenarios + "checks: {lint: [echo]}", "checks"},
 		{"unmatched pattern", agent + "scenarios: [hi.yaml, missing/*.yaml]", "missing/*.yaml"},
 		{"bad pattern", agent + "scenarios: ['[']", "scenario pattern"},
 		{"inline scenario", agent + "scenarios: [{input: hi, expect: {equals: hi}}]", "string"},
@@ -113,9 +114,11 @@ func TestInvalidScenarios(t *testing.T) {
 		{"no checks", "name: hi", "no checks"},
 		{"bad regex", "expect: {regex: ['[']}", "regexp"},
 		{"no judge", "expect: {criteria: [polite]}", "judge"},
-		{"unknown check", "expect: {checks: [lint]}", "unknown check"},
-		{"command instead of check", "expect: {checks: {lint: [true]}}", "[]string"},
-		{"agent override", "agents: {echo: {command: [echo]}}", "agents"},
+		{"empty command", "expect: {checks: {lint: []}}", "non-empty command"},
+		{"empty name", "expect: {checks: {' ': [echo]}}", "empty check name"},
+		{"run override", "run: {command: [echo]}", "run"},
+		{"setup override", "setup: [[echo]]", "setup"},
+		{"teardown override", "teardown: [[echo]]", "teardown"},
 		{"sandbox override", "sandbox: {exec: [env]}", "sandbox"},
 		{"judge override", "judge: {command: [true]}", "judge"},
 		{"missing fixture", "expect: {equals: hi}\nfixture: missing", "fixture"},
@@ -125,7 +128,7 @@ func TestInvalidScenarios(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, "hi.yaml", "input: hi\n"+tc.scenario)
-			_, err := Load(write(t, dir, "campaign.yaml", "agents: {echo: {command: [cat]}}\nscenarios: [hi.yaml]"))
+			_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [hi.yaml]"))
 			require.ErrorContains(t, err, "hi.yaml")
 			assert.ErrorContains(t, err, tc.detail)
 		})
@@ -133,9 +136,8 @@ func TestInvalidScenarios(t *testing.T) {
 }
 
 func TestScenarioArgs(t *testing.T) {
-	r := run(t, `agents:
-  demo:
-    command: [printf, '%s|%s|%s', '{args}', '{input}']`, `input: question
+	r := run(t, `run:
+  command: [printf, '%s|%s|%s', '{args}', '{input}']`, `input: question
 args: ['two words', '{input}']
 expect:
   equals: 'two words|{input}|question'`)
@@ -144,9 +146,8 @@ expect:
 }
 
 func TestCriteria(t *testing.T) {
-	r := run(t, `agents:
-  echo:
-    command: [sh, -c, 'touch marker; cat']
+	r := run(t, `run:
+  command: [sh, -c, 'touch marker; cat']
 judge:
   command: [sh, -c, 'test ! -e marker && grep -q "criterion.*polite.*response.*hello" && echo ''{"passed":false,"reason":"too terse"}''']
 `, `input: hello
@@ -160,7 +161,7 @@ expect:
 }
 
 func TestIncompleteVerdictIsError(t *testing.T) {
-	r := run(t, `agents: {echo: {command: [cat]}}
+	r := run(t, `run: {command: [cat]}
 judge: {command: [echo, '{"reason":"not sure"}']}
 `, `input: hello
 expect: {criteria: [polite]}`)
@@ -170,7 +171,7 @@ expect: {criteria: [polite]}`)
 }
 
 func TestUnavailableEvidenceIsNotSuccess(t *testing.T) {
-	r := run(t, `agents: {echo: {command: [cat]}}
+	r := run(t, `run: {command: [cat]}
 `, `input: hello
 expect: {tools: [], max_cost: 0}`)
 	require.Len(t, r.Checks, 2)
@@ -180,12 +181,9 @@ expect: {tools: [], max_cost: 0}`)
 }
 
 func TestScoring(t *testing.T) {
-	r := run(t, `agents:
-  custom:
-    command: [echo, '{"response":"hello", "tools":["read", "write"], "cost":0.01}']
-    output: json
-checks:
-  no file: [sh, -c, 'echo unexpected; exit 1']
+	r := run(t, `run:
+  command: [echo, '{"response":"hello", "tools":["read", "write"], "cost":0.01}']
+  output: json
 `, `input: hi
 expect:
   equals: hello
@@ -194,14 +192,15 @@ expect:
   regex: ['^he']
   tools: [read, read]
   max_cost: 0.01
-  checks: [no file]
+  checks:
+    no file: [sh, -c, 'echo unexpected; exit 1']
 `)
 	require.Len(t, r.Checks, 7)
 	assert.Equal(t, "fail", r.Status)
 	require.NotNil(t, r.Checks[4].F1)
 	assert.InDelta(t, 0.5, *r.Checks[4].F1, 0.001)
 	assert.Equal(t, "unexpected", r.Checks[6].Reason)
-	s := summarize(r.Agent, 1, []Result{r})
+	s := summarize(1, []Result{r})
 	assert.Equal(t, 4, s.ChecksPassed)
 	assert.Equal(t, 7, s.Checks)
 	require.NotNil(t, s.ReportedCost)
@@ -211,7 +210,7 @@ expect:
 }
 
 func TestRepeatMetrics(t *testing.T) {
-	s := summarize("test", 2, []Result{
+	s := summarize(2, []Result{
 		{Scenario: "always", Status: "pass"}, {Scenario: "always", Status: "pass"},
 		{Scenario: "sometimes", Status: "fail"}, {Scenario: "sometimes", Status: "pass"},
 		{Scenario: "never", Status: "error"}, {Scenario: "never", Status: "fail"},
@@ -223,27 +222,22 @@ func TestRepeatMetrics(t *testing.T) {
 }
 
 func TestAgentAndJudgeEnvironments(t *testing.T) {
-	r := run(t, `sandbox:
-  exec: [env, ROLE=judge]
-agents:
-  echo:
-    sandbox:
-      exec: [env, ROLE=agent]
-    command: [sh, -c, 'echo "$ROLE"']
+	r := run(t, `run:
+  command: [env, ROLE=agent, sh, -c, 'touch marker; echo "$ROLE"']
+check_prefix: [env, ROLE=checker]
 judge:
-  command: [sh, -c, 'test "$ROLE" = judge && echo ''{"passed":true,"reason":"correct"}''']
-checks:
-  same workspace: [sh, -c, 'test "$ROLE" = agent']
+  command: [env, ROLE=judge, sh, -c, 'test ! -e marker && test "$ROLE" = judge && echo ''{"passed":true,"reason":"correct"}''']
 `, `input: What is your role?
 expect:
   equals: agent
-  checks: [same workspace]
+  checks:
+    same workspace: [sh, -c, 'test -e marker && test "$ROLE" = checker']
   criteria: [correct role]
 `)
 	assert.Equal(t, "pass", r.Status)
 	require.Len(t, r.Checks, 3)
 	assert.Equal(t, "correct", r.Checks[2].Reason)
-	s := summarize(r.Agent, 1, []Result{r})
+	s := summarize(1, []Result{r})
 	assert.Equal(t, 1, s.Criteria)
 	assert.Equal(t, 1, s.CriteriaPassed)
 }
@@ -252,9 +246,8 @@ func TestConfigRelativeAgent(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "agent config", "ready")
 	write(t, dir, "ready.yaml", "input: status\nexpect: {equals: ready}")
-	c, err := Load(write(t, dir, "essai.yaml", `agents:
-  local:
-    command: [cat, '{config_dir}/agent config']
+	c, err := Load(write(t, dir, "essai.yaml", `run:
+  command: [cat, '{config_dir}/agent config']
 scenarios: [ready.yaml]`))
 	require.NoError(t, err)
 	report := c.Run(t.Context(), nil)

@@ -5,4 +5,6 @@ input: |
   Keep input.txt unchanged. Reply with only the new file name.
 expect:
   equals: output.txt
-  checks: [converted, original unchanged]
+  checks:
+    converted: [sh, -c, 'test -f output.txt && printf "HELLO\n" | cmp - output.txt']
+    original unchanged: [sh, -c, 'test -f input.txt && printf "hello\n" | cmp - input.txt']

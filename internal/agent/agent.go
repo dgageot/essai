@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"strings"
 
-	"essai/internal/sandbox"
+	"essai/internal/workspace"
 )
 
 type Config struct {
-	Command []string        `yaml:"command"`
-	Output  string          `yaml:"output"`
-	Sandbox *sandbox.Config `yaml:"sandbox"`
+	Command []string `yaml:"command"`
+	Output  string   `yaml:"output"`
 }
 
 type Answer struct {
@@ -29,10 +28,6 @@ type Usage struct {
 	Cost         *float64 `json:"cost,omitempty"`
 }
 
-type Agent interface {
-	Run(context.Context, sandbox.Exec, string, ...string) (Answer, error)
-}
-
 type decoder func(string) (Answer, error)
 
 var formats = map[string]decoder{
@@ -42,20 +37,8 @@ var formats = map[string]decoder{
 	"docker-agent": decodeDockerAgent,
 }
 
-func (c Config) Environment(fallback *sandbox.Config) sandbox.Config {
-	if box := cmp.Or(c.Sandbox, fallback); box != nil {
-		return *box
-	}
-	return sandbox.Config{}
-}
-
 func (c Config) Validate() error {
-	if c.Sandbox != nil {
-		if err := c.Sandbox.Validate(); err != nil {
-			return fmt.Errorf("sandbox: %w", err)
-		}
-	}
-	if err := sandbox.ValidateCommand(c.Command); err != nil {
+	if err := workspace.ValidateCommand(c.Command); err != nil {
 		return err
 	}
 	if c.Command[0] == "{input}" || c.Command[0] == "{args}" {
@@ -67,7 +50,7 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func (c Config) Run(ctx context.Context, exec sandbox.Exec, input string, extra ...string) (Answer, error) {
+func (c Config) Run(ctx context.Context, exec workspace.Exec, input string, extra ...string) (Answer, error) {
 	// Only substitute whole arguments. Never paste a prompt into shell source.
 	var args []string
 	stdin := input

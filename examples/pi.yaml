@@ -1,0 +1,8 @@
+scenarios: [scenarios/questions/*.yaml]
+
+run:
+  command: [pi, --print, --no-session, '{input}']
+
+repeat: 3
+timeout: 2m
+output: json

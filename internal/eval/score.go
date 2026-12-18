@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 
 	"essai/internal/agent"
-	"essai/internal/sandbox"
+	"essai/internal/workspace"
 )
 
 type Check struct {
@@ -30,10 +32,8 @@ type Evidence struct {
 }
 
 type grader struct {
-	exec     sandbox.Exec
-	checks   map[string][]string
-	judge    agent.Agent
-	judgeBox sandbox.Config
+	exec     workspace.Exec
+	judge    *agent.Config
 	evidence Evidence
 }
 
@@ -72,8 +72,8 @@ func (g grader) score(ctx context.Context, e Expectations) []Check {
 		}
 		checks = append(checks, c)
 	}
-	for _, name := range e.Checks {
-		checks = append(checks, g.verify(ctx, name, g.checks[name]))
+	for _, name := range slices.Sorted(maps.Keys(e.Checks)) {
+		checks = append(checks, g.verify(ctx, name, e.Checks[name]))
 	}
 	for _, criterion := range e.Criteria {
 		checks = append(checks, g.judgeCriterion(ctx, criterion))
@@ -119,8 +119,10 @@ func (g grader) judgeCriterion(ctx context.Context, criterion string) Check {
 		Reason string `json:"reason"`
 	}
 	// The judge runs outside the agent's workspace.
-	err = g.judgeBox.Run(ctx, "", func(exec sandbox.Exec) error {
-		a, err := g.judge.Run(ctx, exec, instruction+string(data))
+	err = workspace.With(ctx, "", func(w workspace.Workspace) error {
+		judge := *g.judge
+		judge.Command = w.Expand(judge.Command)
+		a, err := judge.Run(ctx, w.Exec, instruction+string(data))
 		if err != nil {
 			return err
 		}

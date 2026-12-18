@@ -2,17 +2,14 @@ package eval
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 
-	"essai/internal/agent"
-	"essai/internal/sandbox"
+	"essai/internal/workspace"
 )
 
 type Result struct {
-	Agent      string `json:"agent"`
 	Scenario   string `json:"scenario"`
 	Attempt    int    `json:"attempt"`
 	DurationMS int64  `json:"duration_ms"`
@@ -23,7 +20,6 @@ type Result struct {
 }
 
 type Summary struct {
-	Agent          string   `json:"agent"`
 	Runs           int      `json:"runs"`
 	Passed         int      `json:"passed"`
 	Errors         int      `json:"errors"`
@@ -41,51 +37,50 @@ type Summary struct {
 }
 
 type Report struct {
-	Results   []Result  `json:"results"`
-	Summaries []Summary `json:"summaries"`
+	Results []Result `json:"results"`
+	Summary Summary  `json:"summary"`
 }
 
 func (c *Campaign) Run(ctx context.Context, onResult func(Result)) Report {
 	var report Report
-	for _, name := range slices.Sorted(maps.Keys(c.Agents)) {
-		a := c.Agents[name]
-		box := a.Environment(c.Sandbox)
-		start := len(report.Results)
-		for _, s := range c.Scenarios {
-			for i := range c.Repeat {
-				if ctx.Err() != nil {
-					return report
-				}
-				r := c.runOne(ctx, box, name, a, s, i+1)
-				report.Results = append(report.Results, r)
-				if onResult != nil {
-					onResult(r)
-				}
+scenarios:
+	for _, s := range c.Scenarios {
+		for i := range c.Repeat {
+			if ctx.Err() != nil {
+				break scenarios
+			}
+			r := c.runOne(ctx, s, i+1)
+			report.Results = append(report.Results, r)
+			if onResult != nil {
+				onResult(r)
 			}
 		}
-		report.Summaries = append(report.Summaries, summarize(name, c.Repeat, report.Results[start:]))
 	}
+	report.Summary = summarize(c.Repeat, report.Results)
 	return report
 }
 
-func (c *Campaign) runOne(ctx context.Context, box sandbox.Config, name string, a agent.Agent, scenario Scenario, attempt int) Result {
+func (c *Campaign) runOne(ctx context.Context, scenario Scenario, attempt int) Result {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	r := Result{Agent: name, Scenario: scenario.Name, Attempt: attempt, Status: "pass"}
+	r := Result{Scenario: scenario.Name, Attempt: attempt, Status: "pass"}
 	r.Input = scenario.Input
 	r.Args = scenario.Args
-	err := box.Run(ctx, scenario.Fixture, func(exec sandbox.Exec) error {
-		answer, err := a.Run(ctx, exec, r.Input, r.Args...)
+	err := workspace.With(ctx, scenario.Fixture, func(w workspace.Workspace) (err error) {
+		defer func() { err = errors.Join(err, c.teardown(ctx, w)) }()
+		for i, command := range c.Setup {
+			if _, err := w.Exec(ctx, w.Expand(command), ""); err != nil {
+				return fmt.Errorf("setup step %d: %w", i+1, err)
+			}
+		}
+		runner := c.Runner
+		runner.Command = w.Expand(runner.Command)
+		r.Answer, err = runner.Run(ctx, w.Exec, r.Input, r.Args...)
 		if err != nil {
-			return fmt.Errorf("agent: %w", err)
+			return fmt.Errorf("run: %w", err)
 		}
-		r.Answer = answer
-		g := grader{exec: exec, evidence: r.Evidence, checks: c.Checks}
-		if c.Judge != nil {
-			g.judge = c.Judge
-			g.judgeBox = c.Judge.Environment(c.Sandbox)
-		}
+		g := grader{exec: w.WithPrefix(c.CheckPrefix), evidence: r.Evidence, judge: c.Judge}
 		r.Checks = g.score(ctx, scenario.Expect)
 		return ctx.Err()
 	})
@@ -106,8 +101,27 @@ func (c *Campaign) runOne(ctx context.Context, box sandbox.Config, name string, 
 	return r
 }
 
-func summarize(name string, k int, results []Result) Summary {
-	s := Summary{Agent: name, Runs: len(results), K: k}
+func (c *Campaign) teardown(ctx context.Context, w workspace.Workspace) error {
+	if len(c.Teardown) == 0 {
+		return nil
+	}
+	// Cleanup must still run after a timeout or interrupt.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	var failures error
+	for i, command := range c.Teardown {
+		if _, err := w.Exec(cleanup, w.Expand(command), ""); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("teardown step %d: %w", i+1, err))
+		}
+	}
+	return failures
+}
+
+func summarize(k int, results []Result) Summary {
+	s := Summary{Runs: len(results), K: k}
+	if len(results) == 0 {
+		return s
+	}
 	passes := map[string]int{}
 	var toolCount int
 	var toolSum float64
