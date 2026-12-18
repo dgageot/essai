@@ -40,4 +40,4 @@ tasks:
   # Check a campaign: gogo validate -- examples/codex.yaml
   validate:
     deps: [build]
-    cmd: ./essai validate {{.CLI_ARGS}}
+    cmd: ./essai run --validate {{.CLI_ARGS}}

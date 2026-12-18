@@ -25,6 +25,23 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestNoCommandPrintsTheHelp(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0])
+	cmd.Env = append(os.Environ(), runAsCommand+"=1")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+	// No campaign ran: a script must not read this as a pass.
+	var exit *exec.ExitError
+	require.ErrorAs(t, cmd.Run(), &exit)
+	assert.Equal(t, exitError, exit.ExitCode())
+	assert.Empty(t, stdout.String())
+	assert.True(t, strings.HasPrefix(stderr.String(), "Essai evaluates"), stderr.String())
+	assert.Contains(t, stderr.String(), "essai run ")
+	// The help is the whole message.
+	assert.True(t, strings.HasSuffix(stderr.String(), "execution error\n"), stderr.String())
+}
+
 func TestClosedReportStillTearsDown(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) {

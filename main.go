@@ -30,14 +30,14 @@ func main() {
 }
 
 // exitCode maps an error to an exit code. It prints the error, unless the
-// report already describes it.
+// report or the help already describes it.
 func exitCode(err error) int {
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, cli.ErrChecksFailed):
 		return exitChecksFailed
-	case errors.Is(err, cli.ErrExecution):
+	case errors.Is(err, cli.ErrExecution), errors.Is(err, cli.ErrUsage):
 		return exitError
 	default:
 		fmt.Fprintln(os.Stderr, err)

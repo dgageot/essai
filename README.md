@@ -7,13 +7,14 @@ An optional **fixture** directory supplies the initial files for each attempt.
 ```sh
 go build -o essai .
 ./essai list examples/parallel.yaml
-./essai validate examples/parallel.yaml
+./essai run --validate examples/parallel.yaml
 ./essai run examples/parallel.yaml > attempts.jsonl
 ```
 
-This example is offline. `list` and `validate` never launch commands. Without a
-path Essai reads `essai.yaml` in the current directory. Only run trusted YAML:
-setup, run, checks, teardown and judge commands can execute on your computer.
+This example is offline. `list` and `run --validate` never launch commands.
+Without a path Essai reads `essai.yaml` in the current directory. Only run
+trusted YAML: setup, run, checks, teardown and judge commands can execute on
+your computer.
 
 ## Campaigns
 

@@ -16,25 +16,41 @@ import (
 	"essai/internal/results"
 )
 
-const usage = `Usage: essai run [campaign.yaml]
-       essai validate [campaign.yaml]
-       essai list [campaign.yaml]
-       essai resume <run-directory>
-       essai retry <run-directory>
-       essai compare <baseline-directory> <candidate-directory>
+const usage = `Essai evaluates AI agents against reusable scenarios.
 
-Run one campaign or inspect its plan without running commands (validate, list).
-The default campaign is essai.yaml. Scenarios and results are campaign-relative;
-fixtures are scenario-relative. Only use trusted YAML and saved runs.
-Set concurrency to bound simultaneous attempts; results saves a run directory.
-Resume runs the attempts that did not finish. Retry also reruns execution errors,
-but never a failed expectation: a second try would inflate the scores.
-Progress goes to stderr. Reports go to stdout (text, json or jsonl).
-Exit codes: 0 passed, 1 failed checks, 2 configuration or execution error.`
+Usage:
+  essai run     [--validate] [campaign.yaml]  Run a campaign
+  essai list    [campaign.yaml]               List the scenarios of a campaign
+  essai resume  <run-directory>               Run the unfinished attempts
+  essai retry   <run-directory>               Same, and rerun execution errors
+  essai compare <baseline> <candidate>        Compare two run directories
+
+Options:
+  --validate  Check the campaign and print its plan, without running it
+
+Campaigns:
+  The default campaign is essai.yaml in the current directory.
+  Paths are relative to the campaign. A fixture is relative to its scenario.
+  Set concurrency to run several attempts at once.
+  Only use trusted YAML and saved runs: their commands run on your computer.
+
+Saved runs:
+  A campaign that sets results saves each run in a new directory.
+  A retry never reruns a failed expectation: that would inflate the scores.
+
+Output:
+  Progress goes to stderr. The report goes to stdout as text, json or jsonl.
+
+Exit codes:
+  0  all checks passed
+  1  one or more checks failed
+  2  configuration or execution error`
 
 var (
-	ErrChecksFailed     = errors.New("one or more checks failed")
-	ErrExecution        = errors.New("one or more scenarios encountered execution errors")
+	ErrChecksFailed = errors.New("one or more checks failed")
+	ErrExecution    = errors.New("one or more scenarios encountered execution errors")
+	// ErrUsage reports that Essai printed its help because it had no command.
+	ErrUsage            = errors.New("no command")
 	errInvalidArguments = errors.New("invalid arguments: see essai --help")
 )
 
@@ -45,7 +61,11 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 
 func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 	if len(args) == 0 {
-		return errInvalidArguments
+		// Nothing ran, so this is not a success: the help is a diagnostic.
+		if _, err := fmt.Fprintln(diagnostics, usage); err != nil {
+			return err
+		}
+		return ErrUsage
 	}
 	command := args[0]
 	switch command {
@@ -73,24 +93,36 @@ func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Wri
 			return err
 		}
 		return runCampaign(ctx, out, diagnostics, c, previous, command == "retry")
-	case "run", "validate", "list":
-		if len(args) > 2 {
-			return errInvalidArguments
-		}
+	case "run", "list":
 	default:
 		return errInvalidArguments
 	}
+	var validate bool
+	var paths []string
+	for _, arg := range args[1:] {
+		switch {
+		case arg == "--validate" && command == "run":
+			validate = true
+		case strings.HasPrefix(arg, "-"):
+			return errInvalidArguments
+		default:
+			paths = append(paths, arg)
+		}
+	}
+	if len(paths) > 1 {
+		return errInvalidArguments
+	}
 	path := "essai.yaml"
-	if len(args) == 2 {
-		path = args[1]
+	if len(paths) == 1 {
+		path = paths[0]
 	} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>", command)
+		return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>", strings.Join(args, " "))
 	}
 	c, err := eval.Load(path)
 	if err != nil {
 		return err
 	}
-	if command != "run" {
+	if validate || command == "list" {
 		return plan(out, c, command == "list")
 	}
 	return runCampaign(ctx, out, diagnostics, c, nil, false)

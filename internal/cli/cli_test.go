@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,15 +28,42 @@ func invoke(t *testing.T, action, config string, scenarios ...string) (string, e
 	path := filepath.Join(dir, "config.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(config), 0o600))
 	var out bytes.Buffer
-	err := Run(t.Context(), []string{action, path}, &out)
+	err := Run(t.Context(), append(strings.Fields(action), path), &out)
 	return out.String(), err
 }
 
 func TestValidateDoesNotRun(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "marker")
-	_, err := invoke(t, "validate", `setup: [[touch, '`+marker+`']]
+	out, err := invoke(t, "run --validate", `setup: [[touch, '`+marker+`']]
 run: {command: [cat]}`, "input: hi\nexpect: {equals: hi}")
 	require.NoError(t, err)
+	assert.Contains(t, out, "Valid: 1 scenarios")
+	assert.NoFileExists(t, marker)
+}
+
+func TestValidateArguments(t *testing.T) {
+	t.Chdir(t.TempDir())
+	marker := filepath.Join(t.TempDir(), "marker")
+	require.NoError(t, os.WriteFile("essai.yaml", []byte("run: {command: [touch, '"+marker+"']}\nscenarios: [hi.yaml]"), 0o600))
+	require.NoError(t, os.WriteFile("hi.yaml", []byte("input: hi\nexpect: {equals: hi}"), 0o600))
+
+	// The option goes before or after the campaign, which stays optional.
+	for _, args := range [][]string{{"run", "--validate"}, {"run", "--validate", "essai.yaml"}, {"run", "essai.yaml", "--validate"}} {
+		var out bytes.Buffer
+		require.NoError(t, Run(t.Context(), args, &out), args)
+		assert.Contains(t, out.String(), "Valid: 1 scenarios", args)
+	}
+	for _, args := range [][]string{
+		{"validate"},
+		{"validate", "essai.yaml"},
+		{"list", "--validate"},
+		{"run", "--valid"},
+		{"run", "--validate", "essai.yaml", "essai.yaml"},
+	} {
+		var out bytes.Buffer
+		require.ErrorIs(t, Run(t.Context(), args, &out), errInvalidArguments, args)
+		assert.Empty(t, out.String(), args)
+	}
 	assert.NoFileExists(t, marker)
 }
 
@@ -73,7 +101,7 @@ func TestExamples(t *testing.T) {
 		"examples/parallel.yaml", "examples/pi.yaml", "examples/sbx.yaml", "examples/judge.yaml",
 	} {
 		var out bytes.Buffer
-		err := Run(t.Context(), []string{"validate", file}, &out)
+		err := Run(t.Context(), []string{"run", "--validate", file}, &out)
 		require.NoError(t, err)
 	}
 	var out bytes.Buffer
@@ -87,6 +115,8 @@ func TestMissingDefaultCampaign(t *testing.T) {
 	var out bytes.Buffer
 	err := Run(t.Context(), []string{"run"}, &out)
 	require.ErrorContains(t, err, "essai run <campaign.yaml>")
+	err = Run(t.Context(), []string{"run", "--validate"}, &out)
+	require.ErrorContains(t, err, "essai run --validate <campaign.yaml>")
 }
 
 func TestProjectDefaultCampaign(t *testing.T) {
@@ -113,10 +143,25 @@ run: {command: [cat]}`,
 }
 
 func TestUsage(t *testing.T) {
-	var out bytes.Buffer
+	var out, diagnostics bytes.Buffer
 	require.NoError(t, Run(t.Context(), []string{"--help"}, &out))
-	assert.Contains(t, out.String(), "Usage:")
+	help := out.String()
+	for _, command := range []string{"run", "list", "resume", "retry", "compare"} {
+		assert.Contains(t, help, "\n  essai "+command+" ")
+	}
+	assert.Contains(t, help, "\n  --validate ")
+	assert.NotContains(t, help, "essai validate")
+	for line := range strings.SplitSeq(help, "\n") {
+		assert.LessOrEqual(t, len(line), 80, line)
+	}
+
+	// Without a command, the help replaces the report. Nothing ran, so it is
+	// not a success.
 	out.Reset()
+	require.ErrorIs(t, RunWithProgress(t.Context(), nil, &out, &diagnostics), ErrUsage)
+	assert.Empty(t, out.String())
+	assert.Equal(t, help, diagnostics.String())
+
 	require.ErrorContains(t, Run(t.Context(), []string{"unknown"}, &out), "invalid arguments")
 	assert.Empty(t, out.String())
 }
