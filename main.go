@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,10 +15,11 @@ import (
 	"essai/internal/eval"
 )
 
-const usage = `Usage: essai run [essai.yaml]
-       essai validate [essai.yaml]
+const usage = `Usage: essai run [suite.yaml]
+       essai validate [suite.yaml]
 
 Run each agent on all scenarios, or check the YAML without running commands.
+If you omit the path, Essai looks for essai.yaml in the current directory.
 Agents and judges use the suite sandbox unless they specify their own.
 Without a sandbox, commands run on this computer. Only use trusted YAML files.
 Exit codes: 0 passed, 1 failed checks, 2 configuration or execution error.`
@@ -62,6 +64,9 @@ func runCLI(ctx context.Context, args []string, out *printer, diagnostics io.Wri
 	path := "essai.yaml"
 	if len(args) == 2 {
 		path = args[1]
+	} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		_, _ = fmt.Fprintf(diagnostics, "No essai.yaml in the current directory. Specify a suite: essai %s <suite.yaml>\n", args[0])
+		return 2
 	}
 	c, err := eval.Load(path)
 	if err != nil {

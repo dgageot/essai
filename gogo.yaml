@@ -6,7 +6,7 @@ tasks:
   # Build, lint, and test essai
   dev:
     deps: [build, lint, test]
-    sources: [go, essai.yaml, "examples/**/*"]
+    sources: [go, "examples/**/*"]
 
   # Build the CLI
   build:
@@ -17,19 +17,19 @@ tasks:
   # Run tests with the race detector
   test:
     cmd: go test -race -count=1 ./...
-    sources: [go, essai.yaml, "examples/**/*"]
+    sources: [go, "examples/**/*"]
 
   # Run the linter
   lint:
     cmd: golangci-lint run ./...
     sources: go
 
-  # Run the default suite or pass a YAML file after --
+  # Run a suite: gogo run -- examples/uppercase.yaml
   run:
     deps: [build]
     cmd: ./essai run {{.CLI_ARGS}}
 
-  # Check a suite without running agents
+  # Check a suite: gogo validate -- examples/codex.yaml
   validate:
     deps: [build]
     cmd: ./essai validate {{.CLI_ARGS}}

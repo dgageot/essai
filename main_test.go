@@ -65,7 +65,7 @@ scenarios: [{name: hi, input: hi, expect: {equals: hello}}]`)
 
 func TestExamples(t *testing.T) {
 	for _, file := range []string{
-		"essai.yaml", "examples/codex.yaml", "examples/docker.yaml", "examples/docker-agent.yaml",
+		"examples/uppercase.yaml", "examples/codex.yaml", "examples/docker.yaml", "examples/docker-agent.yaml",
 		"examples/compare.yaml", "examples/sbx.yaml", "examples/judge.yaml",
 	} {
 		var out, diag bytes.Buffer
@@ -73,7 +73,25 @@ func TestExamples(t *testing.T) {
 		assert.Equal(t, 0, code, diag.String())
 	}
 	var out, diag bytes.Buffer
-	code := cli(t.Context(), []string{"run"}, &out, &diag)
+	code := cli(t.Context(), []string{"run", "examples/uppercase.yaml"}, &out, &diag)
 	assert.Equal(t, 0, code, diag.String())
 	assert.Contains(t, out.String(), "4/4 passed")
+}
+
+func TestMissingDefaultSuite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out, diag bytes.Buffer
+	code := cli(t.Context(), []string{"run"}, &out, &diag)
+	assert.Equal(t, 2, code)
+	assert.Contains(t, diag.String(), "essai run <suite.yaml>")
+}
+
+func TestProjectDefaultSuite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("essai.yaml", []byte(`agents: {echo: {command: [cat]}}
+scenarios: [{name: hi, input: hi, expect: {equals: hi}}]`), 0o600))
+	var out, diag bytes.Buffer
+	code := cli(t.Context(), []string{"run"}, &out, &diag)
+	assert.Equal(t, 0, code, diag.String())
+	assert.Contains(t, out.String(), "1/1 passed")
 }
