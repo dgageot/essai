@@ -6,5 +6,5 @@ sandbox:
   create: [sbx, --no-input, create, --name, '{name}', codex, '{workspace}']
   exec: [sbx, exec, -i, --no-progress, -w, '{workspace}', '{name}']
   remove: [sbx, rm, --force, '{name}']
-include: [questions.yaml]
+scenarios: [scenarios/questions/*.yaml]
 timeout: 10m

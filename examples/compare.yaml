@@ -7,7 +7,7 @@ agents:
     output: docker-agent
   pi:
     command: [pi, --print, --no-session, '{input}']
-include: [questions.yaml]
+scenarios: [scenarios/questions/*.yaml]
 repeat: 3
 timeout: 2m
 output: json

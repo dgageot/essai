@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"essai/internal/sandbox"
@@ -31,7 +30,7 @@ type Usage struct {
 }
 
 type Agent interface {
-	Run(context.Context, sandbox.Exec, string) (Answer, error)
+	Run(context.Context, sandbox.Exec, string, ...string) (Answer, error)
 }
 
 type decoder func(string) (Answer, error)
@@ -59,8 +58,8 @@ func (c Config) Validate() error {
 	if err := sandbox.ValidateCommand(c.Command); err != nil {
 		return err
 	}
-	if c.Command[0] == "{input}" {
-		return errors.New("input cannot be the executable")
+	if c.Command[0] == "{input}" || c.Command[0] == "{args}" {
+		return errors.New("scenario data cannot be the executable")
 	}
 	if formats[cmp.Or(c.Output, "text")] == nil {
 		return fmt.Errorf("unknown output %q", c.Output)
@@ -68,13 +67,19 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func (c Config) Run(ctx context.Context, exec sandbox.Exec, input string) (Answer, error) {
+func (c Config) Run(ctx context.Context, exec sandbox.Exec, input string, extra ...string) (Answer, error) {
 	// Only substitute whole arguments. Never paste a prompt into shell source.
-	args := slices.Clone(c.Command)
+	var args []string
 	stdin := input
-	for i, arg := range args {
-		if arg == "{input}" {
-			args[i], stdin = input, ""
+	for _, arg := range c.Command {
+		switch arg {
+		case "{input}":
+			args = append(args, input)
+			stdin = ""
+		case "{args}":
+			args = append(args, extra...)
+		default:
+			args = append(args, arg)
 		}
 	}
 	stdout, err := exec(ctx, args, stdin)

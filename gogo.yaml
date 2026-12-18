@@ -24,12 +24,12 @@ tasks:
     cmd: golangci-lint run ./...
     sources: go
 
-  # Run a suite: gogo run -- examples/uppercase.yaml
+  # Run a campaign: gogo run -- examples/uppercase.yaml
   run:
     deps: [build]
     cmd: ./essai run {{.CLI_ARGS}}
 
-  # Check a suite: gogo validate -- examples/codex.yaml
+  # Check a campaign: gogo validate -- examples/codex.yaml
   validate:
     deps: [build]
     cmd: ./essai validate {{.CLI_ARGS}}

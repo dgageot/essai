@@ -1,18 +1,6 @@
 agents:
   uppercase:
-    command: [tr, a-z, A-Z]
+    command: [tr, '{args}', a-z, A-Z]
 timeout: 10s
 repeat: 2
-scenarios:
-  - name: greeting
-    input: Hello, world!
-    expect:
-      equals: HELLO, WORLD!
-      size: S
-  - name: preserve numbers
-    input: order 42
-    expect:
-      contains: [ORDER]
-      regex: ['\b42$']
-    safety:
-      not_contains: [ERROR]
+scenarios: [scenarios/uppercase/*.yaml]

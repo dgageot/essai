@@ -3,4 +3,7 @@ agents:
     command: [codex, exec, --json, --ephemeral, --skip-git-repo-check, --sandbox, workspace-write, '-']
     output: codex
 timeout: 3m
-include: [file-task.yaml]
+checks:
+  converted: [sh, -c, 'test -f output.txt && printf "HELLO\n" | cmp - output.txt']
+  original unchanged: [sh, -c, 'test -f input.txt && printf "hello\n" | cmp - input.txt']
+scenarios: [scenarios/file-task.yaml]

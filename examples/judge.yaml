@@ -5,10 +5,4 @@ agents:
 judge:
   command: [codex, exec, --ephemeral, --skip-git-repo-check, --sandbox, read-only, '-']
 scenarios:
-  - name: explain a bind mount
-    input: How do I mount the current directory read-only at /app with docker run?
-    expect:
-      contains: [docker run, /app]
-      relevance:
-        - The command mounts the current directory, not a named volume.
-        - The command prevents writes through the mount.
+  - scenarios/bind-mount.yaml

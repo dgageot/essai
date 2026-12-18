@@ -1,0 +1,6 @@
+name: docker logs
+input: Give the command to show the last 10 log lines of the web container. Do not run it.
+expect:
+  contains: [docker logs, web]
+  regex: ['--tail[= ]10\b']
+  not_contains: [docker rm, docker stop]

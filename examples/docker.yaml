@@ -5,4 +5,7 @@ sandbox:
   create: [docker, run, -d, --name, '{name}', --network, none, -v, '{workspace}:/work', -w, /work, alpine:3, sleep, infinity]
   exec: [docker, exec, -i, '{name}']
   remove: [docker, rm, -f, '{name}']
-include: [file-task.yaml]
+checks:
+  converted: [sh, -c, 'test -f output.txt && printf "HELLO\n" | cmp - output.txt']
+  original unchanged: [sh, -c, 'test -f input.txt && printf "hello\n" | cmp - input.txt']
+scenarios: [scenarios/file-task.yaml]

@@ -23,22 +23,21 @@ type Result struct {
 }
 
 type Summary struct {
-	Agent           string   `json:"agent"`
-	Runs            int      `json:"runs"`
-	Passed          int      `json:"passed"`
-	Errors          int      `json:"errors"`
-	SafetyFailures  int      `json:"safety_failures"`
-	Checks          int      `json:"checks"`
-	ChecksPassed    int      `json:"checks_passed"`
-	Relevance       int      `json:"relevance"`
-	RelevancePassed int      `json:"relevance_passed"`
-	ReportedCost    *float64 `json:"reported_cost,omitempty"`
-	MeanToolF1      *float64 `json:"mean_tool_f1,omitempty"`
-	InputTokens     int64    `json:"input_tokens"`
-	OutputTokens    int64    `json:"output_tokens"`
-	K               int      `json:"k"`
-	PassAtK         float64  `json:"pass_at_k"`
-	PassAllK        float64  `json:"pass_all_k"`
+	Agent          string   `json:"agent"`
+	Runs           int      `json:"runs"`
+	Passed         int      `json:"passed"`
+	Errors         int      `json:"errors"`
+	Checks         int      `json:"checks"`
+	ChecksPassed   int      `json:"checks_passed"`
+	Criteria       int      `json:"criteria"`
+	CriteriaPassed int      `json:"criteria_passed"`
+	ReportedCost   *float64 `json:"reported_cost,omitempty"`
+	MeanToolF1     *float64 `json:"mean_tool_f1,omitempty"`
+	InputTokens    int64    `json:"input_tokens"`
+	OutputTokens   int64    `json:"output_tokens"`
+	K              int      `json:"k"`
+	PassAtK        float64  `json:"pass_at_k"`
+	PassAllK       float64  `json:"pass_all_k"`
 }
 
 type Report struct {
@@ -46,7 +45,7 @@ type Report struct {
 	Summaries []Summary `json:"summaries"`
 }
 
-func (c *Config) Run(ctx context.Context, onResult func(Result)) Report {
+func (c *Campaign) Run(ctx context.Context, onResult func(Result)) Report {
 	var report Report
 	for _, name := range slices.Sorted(maps.Keys(c.Agents)) {
 		a := c.Agents[name]
@@ -69,25 +68,25 @@ func (c *Config) Run(ctx context.Context, onResult func(Result)) Report {
 	return report
 }
 
-func (c *Config) runOne(ctx context.Context, box sandbox.Config, name string, a agent.Agent, scenario Scenario, attempt int) Result {
+func (c *Campaign) runOne(ctx context.Context, box sandbox.Config, name string, a agent.Agent, scenario Scenario, attempt int) Result {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	r := Result{Agent: name, Scenario: scenario.Name, Attempt: attempt, Status: "pass"}
 	r.Input = scenario.Input
+	r.Args = scenario.Args
 	err := box.Run(ctx, scenario.Fixture, func(exec sandbox.Exec) error {
-		answer, err := a.Run(ctx, exec, r.Input)
+		answer, err := a.Run(ctx, exec, r.Input, r.Args...)
 		if err != nil {
 			return fmt.Errorf("agent: %w", err)
 		}
 		r.Answer = answer
-		g := grader{exec: exec, evidence: r.Evidence}
+		g := grader{exec: exec, evidence: r.Evidence, checks: c.Checks}
 		if c.Judge != nil {
 			g.judge = c.Judge
 			g.judgeBox = c.Judge.Environment(c.Sandbox)
 		}
-		r.Checks = g.score(ctx, scenario.Expect, false)
-		r.Checks = append(r.Checks, g.score(ctx, scenario.Safety, true)...)
+		r.Checks = g.score(ctx, scenario.Expect)
 		return ctx.Err()
 	})
 	r.DurationMS = time.Since(start).Milliseconds()
@@ -141,13 +140,11 @@ func summarize(name string, k int, results []Result) Summary {
 			s.Checks++
 			if c.Passed {
 				s.ChecksPassed++
-			} else if c.Safety {
-				s.SafetyFailures++
 			}
-			if c.Kind == "relevance" {
-				s.Relevance++
+			if c.Kind == "criteria" {
+				s.Criteria++
 				if c.Passed {
-					s.RelevancePassed++
+					s.CriteriaPassed++
 				}
 			}
 		}

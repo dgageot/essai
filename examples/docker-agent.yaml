@@ -2,11 +2,6 @@ agents:
   assistant:
     command: [docker, agent, run, --exec, --json, --safety, restricted, '{config_dir}/assistant.yaml', '-']
     output: docker-agent
-include: [questions.yaml]
 scenarios:
-  - name: answer without tools
-    input: Reply with only the word ready.
-    expect:
-      equals: ready
-      tools: []
-      max_cost: 0.01
+  - scenarios/questions/*.yaml
+  - scenarios/ready.yaml

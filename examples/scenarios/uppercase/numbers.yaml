@@ -1,0 +1,6 @@
+name: preserve numbers
+input: order 42
+expect:
+  contains: [ORDER]
+  regex: ['\b42$']
+  not_contains: [ERROR]

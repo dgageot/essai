@@ -1,0 +1,4 @@
+input: loooong
+args: [-s]
+expect:
+  equals: LONG

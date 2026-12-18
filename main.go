@@ -15,12 +15,14 @@ import (
 	"essai/internal/eval"
 )
 
-const usage = `Usage: essai run [suite.yaml]
-       essai validate [suite.yaml]
+const usage = `Usage: essai run [campaign.yaml]
+       essai validate [campaign.yaml]
 
 Run each agent on all scenarios, or check the YAML without running commands.
+The campaign lists scenario files or patterns relative to its directory.
+Each file defines one scenario. Fixture paths are relative to that file.
 If you omit the path, Essai looks for essai.yaml in the current directory.
-Agents and judges use the suite sandbox unless they specify their own.
+Agents and judges use the campaign sandbox unless they specify their own.
 Without a sandbox, commands run on this computer. Only use trusted YAML files.
 Exit codes: 0 passed, 1 failed checks, 2 configuration or execution error.`
 
@@ -65,7 +67,7 @@ func runCLI(ctx context.Context, args []string, out *printer, diagnostics io.Wri
 	if len(args) == 2 {
 		path = args[1]
 	} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		_, _ = fmt.Fprintf(diagnostics, "No essai.yaml in the current directory. Specify a suite: essai %s <suite.yaml>\n", args[0])
+		_, _ = fmt.Fprintf(diagnostics, "No essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>\n", args[0])
 		return 2
 	}
 	c, err := eval.Load(path)
@@ -117,11 +119,7 @@ func printResult(out *printer, r eval.Result) {
 		if c.Passed {
 			continue
 		}
-		kind := c.Kind
-		if c.Safety {
-			kind = "safety / " + kind
-		}
-		out.printf("  %s %q", kind, c.Name)
+		out.printf("  %s %q", c.Kind, c.Name)
 		if detail := cmp.Or(c.Error, c.Reason); detail != "" {
 			out.printf(": %s", detail)
 		}
@@ -130,12 +128,12 @@ func printResult(out *printer, r eval.Result) {
 }
 
 func printSummary(out *printer, s eval.Summary) {
-	out.printf("%s: %d/%d passed, %d errors, %d/%d checks, %d safety failures", s.Agent, s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks, s.SafetyFailures)
+	out.printf("%s: %d/%d passed, %d errors, %d/%d checks", s.Agent, s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks)
 	if s.MeanToolF1 != nil {
 		out.printf(", tool F1 %.1f%%", *s.MeanToolF1*100)
 	}
-	if s.Relevance > 0 {
-		out.printf(", relevance %d/%d", s.RelevancePassed, s.Relevance)
+	if s.Criteria > 0 {
+		out.printf(", criteria %d/%d", s.CriteriaPassed, s.Criteria)
 	}
 	if s.ReportedCost != nil {
 		out.printf(", reported cost $%.6f", *s.ReportedCost)

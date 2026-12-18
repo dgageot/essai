@@ -4,10 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -17,41 +15,22 @@ import (
 	"essai/internal/sandbox"
 )
 
-type Config struct {
+type Campaign struct {
 	Agents    map[string]agent.Config `yaml:"agents"`
 	Sandbox   *sandbox.Config         `yaml:"sandbox"`
 	Judge     *agent.Config           `yaml:"judge"`
 	Timeout   time.Duration           `yaml:"timeout"`
 	Repeat    int                     `yaml:"repeat"`
 	Output    string                  `yaml:"output"`
-	Include   []string                `yaml:"include"`
-	Scenarios []Scenario              `yaml:"scenarios"`
+	Checks    map[string][]string     `yaml:"checks"`
+	Selectors []string                `yaml:"scenarios"`
+	Scenarios []Scenario              `yaml:"-"`
 }
 
-type Scenario struct {
-	Name    string       `yaml:"name"`
-	Input   string       `yaml:"input"`
-	Fixture string       `yaml:"fixture"`
-	Expect  Expectations `yaml:"expect"`
-	Safety  Expectations `yaml:"safety"`
-}
-
-type Expectations struct {
-	Equals      *string             `yaml:"equals"`
-	Contains    []string            `yaml:"contains"`
-	NotContains []string            `yaml:"not_contains"`
-	Regex       []string            `yaml:"regex"`
-	Size        string              `yaml:"size"`
-	Tools       []string            `yaml:"tools"`
-	MaxCost     *float64            `yaml:"max_cost"`
-	Relevance   []string            `yaml:"relevance"`
-	Checks      map[string][]string `yaml:"checks"`
-}
-
-func Load(path string) (*Config, error) {
-	var c Config
+func Load(path string) (*Campaign, error) {
+	var c Campaign
 	if err := readYAML(path, &c); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("campaign %s: %w", path, err)
 	}
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
@@ -66,10 +45,13 @@ func Load(path string) (*Config, error) {
 		resolveSandbox(dir, c.Judge.Sandbox)
 		resolveCommand(dir, c.Judge.Command)
 	}
+	for _, command := range c.Checks {
+		resolveCommand(dir, command)
+	}
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	if err := c.loadScenarios(path, dir); err != nil {
+	if err := c.loadScenarios(dir); err != nil {
 		return nil, err
 	}
 	return &c, nil
@@ -92,7 +74,7 @@ func resolveCommand(dir string, args []string) {
 	}
 }
 
-func (c *Config) validate() error {
+func (c *Campaign) validate() error {
 	c.Timeout = cmp.Or(c.Timeout, 5*time.Minute)
 	c.Repeat = cmp.Or(c.Repeat, 1)
 	c.Output = cmp.Or(c.Output, "text")
@@ -101,6 +83,17 @@ func (c *Config) validate() error {
 	}
 	if c.Output != "text" && c.Output != "json" {
 		return fmt.Errorf("unknown output %q", c.Output)
+	}
+	if len(c.Selectors) == 0 {
+		return errors.New("at least one scenario is required")
+	}
+	for name, command := range c.Checks {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("empty check name")
+		}
+		if err := sandbox.ValidateCommand(command); err != nil {
+			return fmt.Errorf("check %q: %w", name, err)
+		}
 	}
 	if len(c.Agents) == 0 {
 		return errors.New("at least one agent is required")
@@ -126,123 +119,47 @@ func (c *Config) validate() error {
 	return nil
 }
 
-func (c *Config) loadScenarios(path, dir string) error {
-	if err := resolveFixtures(path, c.Scenarios); err != nil {
-		return err
-	}
-	for _, include := range c.Include {
-		var cases []Scenario
-		file := relativeTo(path, include)
-		if err := readYAML(file, &cases); err != nil {
-			return err
-		}
-		if len(cases) == 0 {
-			return fmt.Errorf("%s: no scenarios", file)
-		}
-		if err := resolveFixtures(file, cases); err != nil {
-			return err
-		}
-		c.Scenarios = append(c.Scenarios, cases...)
-	}
-	if len(c.Scenarios) == 0 {
-		return errors.New("at least one scenario is required")
-	}
-	seen := map[string]bool{}
-	for _, s := range c.Scenarios {
-		if strings.TrimSpace(s.Name) == "" || strings.TrimSpace(s.Input) == "" {
-			return errors.New("each scenario needs a name and input")
-		}
-		if seen[s.Name] {
-			return fmt.Errorf("duplicate scenario %q", s.Name)
-		}
-		seen[s.Name] = true
-		if s.Expect.empty() && s.Safety.empty() {
-			return fmt.Errorf("scenario %q has no checks", s.Name)
-		}
-		for _, expectations := range []Expectations{s.Expect, s.Safety} {
-			for _, args := range expectations.Checks {
-				resolveCommand(dir, args)
-			}
-			if err := expectations.validate(c.Judge != nil); err != nil {
-				return fmt.Errorf("scenario %q: %w", s.Name, err)
-			}
-		}
-	}
-	return nil
-}
-
 func readYAML(path string, dest any) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if err := yaml.Load(data, dest, yaml.WithKnownFields()); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
+	return yaml.Load(data, dest, yaml.WithKnownFields())
 }
 
-func relativeTo(file, path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(filepath.Dir(file), path)
-}
-
-func resolveFixtures(file string, cases []Scenario) error {
-	for i, s := range cases {
-		if s.Fixture == "" {
-			continue
+func (c *Campaign) loadScenarios(dir string) error {
+	seen := map[string]bool{}
+	names := map[string]string{}
+	for _, selector := range c.Selectors {
+		if strings.TrimSpace(selector) == "" {
+			return errors.New("empty scenario selector")
 		}
-		path := relativeTo(file, s.Fixture)
-		info, err := os.Stat(path)
+		pattern := selector
+		if !filepath.IsAbs(pattern) {
+			pattern = filepath.Join(dir, pattern)
+		}
+		matches, err := filepath.Glob(pattern)
 		if err != nil {
-			return err
+			return fmt.Errorf("scenario pattern %q: %w", selector, err)
 		}
-		if !info.IsDir() {
-			return fmt.Errorf("%s: fixture must be a directory", path)
+		if len(matches) == 0 {
+			return fmt.Errorf("no scenarios match %q", selector)
 		}
-		cases[i].Fixture = path
-	}
-	return nil
-}
-
-func (e Expectations) empty() bool {
-	return e.Equals == nil && e.Size == "" && e.Tools == nil && e.MaxCost == nil &&
-		len(e.Contains) == 0 && len(e.NotContains) == 0 && len(e.Regex) == 0 &&
-		len(e.Relevance) == 0 && len(e.Checks) == 0
-}
-
-func (e Expectations) validate(judge bool) error {
-	if len(e.Relevance) > 0 && !judge {
-		return errors.New("relevance requires a judge")
-	}
-	switch e.Size {
-	case "", "S", "M", "L", "XL":
-	default:
-		return fmt.Errorf("invalid size %q", e.Size)
-	}
-	if e.MaxCost != nil && (*e.MaxCost < 0 || math.IsNaN(*e.MaxCost) || math.IsInf(*e.MaxCost, 0)) {
-		return errors.New("invalid max_cost")
-	}
-	for _, values := range [][]string{e.Contains, e.NotContains, e.Regex, e.Relevance, e.Tools} {
-		for _, v := range values {
-			if v == "" {
-				return errors.New("empty expectation")
+		// Keep selector order and run overlapping matches only once.
+		for _, path := range matches {
+			if seen[path] {
+				continue
 			}
-		}
-	}
-	for _, pattern := range e.Regex {
-		if _, err := regexp.Compile(pattern); err != nil {
-			return err
-		}
-	}
-	for name, command := range e.Checks {
-		if strings.TrimSpace(name) == "" {
-			return errors.New("empty check name")
-		}
-		if err := sandbox.ValidateCommand(command); err != nil {
-			return fmt.Errorf("check %q: %w", name, err)
+			seen[path] = true
+			s, err := loadScenario(path, c)
+			if err != nil {
+				return fmt.Errorf("scenario %s: %w", path, err)
+			}
+			if previous, ok := names[s.Name]; ok {
+				return fmt.Errorf("duplicate scenario %q in %s and %s", s.Name, previous, path)
+			}
+			names[s.Name] = path
+			c.Scenarios = append(c.Scenarios, s)
 		}
 	}
 	return nil

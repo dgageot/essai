@@ -1,0 +1,8 @@
+name: convert a file
+fixture: ../fixtures/uppercase
+input: |
+  Write an uppercase copy of input.txt to output.txt.
+  Keep input.txt unchanged. Reply with only the new file name.
+expect:
+  equals: output.txt
+  checks: [converted, original unchanged]
