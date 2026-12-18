@@ -23,6 +23,10 @@ const (
 type Config struct {
 	Command []string `yaml:"command"`
 	Output  string   `yaml:"output"`
+
+	// Judge only. Zero concurrency inherits the campaign limit.
+	Concurrency int  `yaml:"concurrency"`
+	Batch       bool `yaml:"batch"` // Judge all criteria of one attempt in a single call.
 }
 
 // Answer is what an agent reports for one input.
@@ -51,13 +55,16 @@ var decoders = map[string]decoder{
 	"docker-agent": decodeDockerAgent,
 }
 
-// Validate checks the command and the output format.
+// Validate checks the command, output format, and concurrency limit.
 func (c Config) Validate() error {
 	if err := workspace.ValidateCommand(c.Command); err != nil {
 		return err
 	}
 	if executable := c.Command[0]; executable == inputPlaceholder || executable == argsPlaceholder {
 		return errors.New("scenario data cannot be the executable")
+	}
+	if c.Concurrency < 0 {
+		return errors.New("concurrency must not be negative")
 	}
 	_, err := c.decoder()
 	return err
