@@ -9,6 +9,8 @@ import (
 	"essai/internal/eval"
 )
 
+// printer writes the text report. It keeps the first write error,
+// so that callers check for errors once, at the end.
 type printer struct {
 	w   io.Writer
 	err error
@@ -20,36 +22,38 @@ func (p *printer) printf(format string, args ...any) {
 	}
 }
 
-func printResult(out *printer, r eval.Result) {
-	out.printf("%-5s %s #%d (%dms)\n", strings.ToUpper(r.Status), r.Scenario, r.Attempt, r.DurationMS)
+// result prints one attempt, and the checks that did not pass.
+func (p *printer) result(r eval.Result) {
+	p.printf("%-5s %s #%d (%dms)\n", strings.ToUpper(string(r.Status)), r.Scenario, r.Attempt, r.DurationMS)
 	if r.Error != "" {
-		out.printf("  %s\n", r.Error)
+		p.printf("  %s\n", r.Error)
 	}
-	for _, c := range r.Checks {
-		if c.Passed {
+	for _, check := range r.Checks {
+		if check.Passed {
 			continue
 		}
-		out.printf("  %s %q", c.Kind, c.Name)
-		if detail := cmp.Or(c.Error, c.Reason); detail != "" {
-			out.printf(": %s", detail)
+		p.printf("  %s %q", check.Kind, check.Name)
+		if detail := cmp.Or(check.Error, check.Reason); detail != "" {
+			p.printf(": %s", detail)
 		}
-		out.printf("\n")
+		p.printf("\n")
 	}
 }
 
-func printSummary(out *printer, s eval.Summary) {
-	out.printf("%d/%d passed, %d errors, %d/%d checks", s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks)
+// summary prints the totals on one line. It omits the metrics that do not apply.
+func (p *printer) summary(s eval.Summary) {
+	p.printf("%d/%d passed, %d errors, %d/%d checks", s.Passed, s.Runs, s.Errors, s.ChecksPassed, s.Checks)
 	if s.MeanToolF1 != nil {
-		out.printf(", tool F1 %.1f%%", *s.MeanToolF1*100)
+		p.printf(", tool F1 %.1f%%", *s.MeanToolF1*100)
 	}
 	if s.Criteria > 0 {
-		out.printf(", criteria %d/%d", s.CriteriaPassed, s.Criteria)
+		p.printf(", criteria %d/%d", s.CriteriaPassed, s.Criteria)
 	}
 	if s.ReportedCost != nil {
-		out.printf(", reported cost $%.6f", *s.ReportedCost)
+		p.printf(", reported cost $%.6f", *s.ReportedCost)
 	}
 	if s.K > 1 {
-		out.printf(", pass@%d %.1f%%, pass^%d %.1f%%", s.K, s.PassAtK*100, s.K, s.PassAllK*100)
+		p.printf(", pass@%d %.1f%%, pass^%d %.1f%%", s.K, s.PassAtK*100, s.K, s.PassAllK*100)
 	}
-	out.printf("\n")
+	p.printf("\n")
 }

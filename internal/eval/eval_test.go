@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,121 +27,14 @@ func run(t *testing.T, campaign, scenario string) Result {
 	return report.Results[0]
 }
 
-func TestScenarioFixtureAndChecks(t *testing.T) {
+// loadInvalid returns the error that Load reports for an invalid scenario.
+func loadInvalid(t *testing.T, scenario string) error {
+	t.Helper()
 	dir := t.TempDir()
-	sub := filepath.Join(dir, "cases")
-	fixture := filepath.Join(sub, "files")
-	require.NoError(t, os.MkdirAll(fixture, 0o700))
-	write(t, fixture, "greeting", "hello")
-	write(t, sub, "greet.yaml", `name: Say hello
-input: Greet me
-fixture: files
-expect:
-  equals: hello
-  checks:
-    reply: [grep, -q, '"response":"hello"']
-    original: [cmp, greeting, '{config_dir}/files/greeting']
-`)
-	c, err := Load(write(t, dir, "essai.yaml", `run:
-  command: [cat, greeting]
-scenarios: [cases/greet.yaml]
-`))
-	require.NoError(t, err)
-	assert.Equal(t, 5*time.Minute, c.Timeout)
-	assert.Equal(t, 1, c.Repeat)
-	report := c.Run(t.Context(), nil)
-	require.Len(t, report.Results, 1)
-	assert.Equal(t, "pass", report.Results[0].Status)
-	assert.Equal(t, "Say hello", report.Results[0].Scenario)
-	assert.Equal(t, 3, report.Summary.ChecksPassed)
-}
-
-func TestScenarioPatterns(t *testing.T) {
-	dir := t.TempDir()
-	cases := filepath.Join(dir, "cases")
-	require.NoError(t, os.Mkdir(cases, 0o700))
-	for _, name := range []string{"c", "b", "a"} {
-		write(t, cases, name+".yaml", `input: hi
-expect: {equals: hi}`)
-	}
-	c, err := Load(write(t, dir, "campaign.yaml", `run: {command: [cat]}
-scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
-	require.NoError(t, err)
-	report := c.Run(t.Context(), nil)
-	var names []string
-	for _, r := range report.Results {
-		names = append(names, r.Scenario)
-	}
-	assert.Equal(t, []string{"c", "a", "b"}, names)
-}
-
-func TestInvalidCampaigns(t *testing.T) {
-	const agent = "run: {command: [cat]}\n"
-	const scenarios = "scenarios: [hi.yaml]\n"
-	for _, tc := range []struct{ name, config, detail string }{
-		{"unknown field", agent + scenarios + "repeta: 3", "repeta"},
-		{"unknown agent format", "run: {command: [cat], output: typo}\n" + scenarios, "unknown output"},
-		{"old sandbox", agent + scenarios + "sandbox: {exec: [env]}", "sandbox"},
-		{"old agents", "agents: {echo: {command: [cat]}}\n" + scenarios, "agents"},
-		{"missing command", "run: {}\n" + scenarios, "command"},
-		{"missing run", scenarios, "run"},
-		{"empty setup command", agent + scenarios + "setup: [[]]", "setup step 1"},
-		{"empty teardown command", agent + scenarios + "teardown: [[echo], []]", "teardown step 2"},
-		{"empty check prefix", agent + scenarios + "check_prefix: []", "check_prefix"},
-		{"no scenarios", agent, "scenario"},
-		{"negative repeat", agent + scenarios + "repeat: -1", "positive"},
-		{"campaign checks", agent + scenarios + "checks: {lint: [echo]}", "checks"},
-		{"unmatched pattern", agent + "scenarios: [hi.yaml, missing/*.yaml]", "missing/*.yaml"},
-		{"bad pattern", agent + "scenarios: ['[']", "scenario pattern"},
-		{"inline scenario", agent + "scenarios: [{input: hi, expect: {equals: hi}}]", "string"},
-		{"duplicate name", agent + "scenarios: [hi.yaml, hello.yaml]", "duplicate scenario"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			for _, file := range []string{"hi.yaml", "hello.yaml"} {
-				write(t, dir, file, "name: hi\ninput: hi\nexpect: {equals: hi}")
-			}
-			_, err := Load(write(t, dir, "bad.yaml", tc.config))
-			require.ErrorContains(t, err, tc.detail)
-		})
-	}
-}
-
-func TestInvalidScenarios(t *testing.T) {
-	for _, tc := range []struct{ name, scenario, detail string }{
-		{"unknown expectation", "expect: {equal: hi}", "equal"},
-		{"no checks", "name: hi", "no checks"},
-		{"bad regex", "expect: {regex: ['[']}", "regexp"},
-		{"no judge", "expect: {criteria: [polite]}", "judge"},
-		{"empty command", "expect: {checks: {lint: []}}", "non-empty command"},
-		{"empty name", "expect: {checks: {' ': [echo]}}", "empty check name"},
-		{"run override", "run: {command: [echo]}", "run"},
-		{"setup override", "setup: [[echo]]", "setup"},
-		{"teardown override", "teardown: [[echo]]", "teardown"},
-		{"sandbox override", "sandbox: {exec: [env]}", "sandbox"},
-		{"judge override", "judge: {command: [true]}", "judge"},
-		{"missing fixture", "expect: {equals: hi}\nfixture: missing", "fixture"},
-		{"file fixture", "expect: {equals: hi}\nfixture: hi.yaml", "directory"},
-		{"unused arguments", "expect: {equals: hi}\nargs: [one]", "{args}"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			write(t, dir, "hi.yaml", "input: hi\n"+tc.scenario)
-			_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [hi.yaml]"))
-			require.ErrorContains(t, err, "hi.yaml")
-			assert.ErrorContains(t, err, tc.detail)
-		})
-	}
-}
-
-func TestScenarioArgs(t *testing.T) {
-	r := run(t, `run:
-  command: [printf, '%s|%s|%s', '{args}', '{input}']`, `input: question
-args: ['two words', '{input}']
-expect:
-  equals: 'two words|{input}|question'`)
-	assert.Equal(t, "pass", r.Status)
-	assert.Equal(t, []string{"two words", "{input}"}, r.Args)
+	write(t, dir, "hi.yaml", "input: hi\n"+scenario)
+	_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [hi.yaml]"))
+	require.ErrorContains(t, err, "hi.yaml")
+	return err
 }
 
 func TestCriteria(t *testing.T) {
@@ -163,7 +55,7 @@ expect:
   criteria: [polite]
 `)
 	require.Len(t, r.Checks, 1)
-	assert.Equal(t, "fail", r.Status)
+	assert.Equal(t, StatusFail, r.Status)
 	assert.Equal(t, "criteria", r.Checks[0].Kind)
 	assert.Equal(t, "too terse", r.Checks[0].Reason)
 }
@@ -174,7 +66,7 @@ judge: {command: [echo, '{"reason":"not sure"}']}
 `, `input: hello
 expect: {criteria: [polite]}`)
 	require.Len(t, r.Checks, 1)
-	assert.Equal(t, "error", r.Status)
+	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Checks[0].Error, "must return")
 }
 
@@ -183,7 +75,7 @@ func TestUnavailableEvidenceIsNotSuccess(t *testing.T) {
 `, `input: hello
 expect: {tools: [], max_cost: 0}`)
 	require.Len(t, r.Checks, 2)
-	assert.Equal(t, "error", r.Status)
+	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Checks[0].Error, "tool calls")
 	assert.Contains(t, r.Checks[1].Error, "cost")
 }
@@ -204,7 +96,7 @@ expect:
     no file: [sh, -c, 'echo unexpected; exit 1']
 `)
 	require.Len(t, r.Checks, 7)
-	assert.Equal(t, "fail", r.Status)
+	assert.Equal(t, StatusFail, r.Status)
 	require.NotNil(t, r.Checks[4].F1)
 	assert.InDelta(t, 0.5, *r.Checks[4].F1, 0.001)
 	assert.Equal(t, "unexpected", r.Checks[6].Reason)
@@ -219,12 +111,12 @@ expect:
 
 func TestRepeatMetrics(t *testing.T) {
 	s := summarize(2, []Result{
-		{Scenario: "always", Status: "pass"},
-		{Scenario: "always", Status: "pass"},
-		{Scenario: "sometimes", Status: "fail"},
-		{Scenario: "sometimes", Status: "pass"},
-		{Scenario: "never", Status: "error"},
-		{Scenario: "never", Status: "fail"},
+		{Scenario: "always", Status: StatusPass},
+		{Scenario: "always", Status: StatusPass},
+		{Scenario: "sometimes", Status: StatusFail},
+		{Scenario: "sometimes", Status: StatusPass},
+		{Scenario: "never", Status: StatusError},
+		{Scenario: "never", Status: StatusFail},
 	})
 	assert.Equal(t, 1, s.Errors)
 	assert.Equal(t, 3, s.Passed)
@@ -245,23 +137,10 @@ expect:
     same workspace: [sh, -c, 'test -e marker && test "$ROLE" = checker']
   criteria: [correct role]
 `)
-	assert.Equal(t, "pass", r.Status)
+	assert.Equal(t, StatusPass, r.Status)
 	require.Len(t, r.Checks, 3)
 	assert.Equal(t, "correct", r.Checks[2].Reason)
 	s := summarize(1, []Result{r})
 	assert.Equal(t, 1, s.Criteria)
 	assert.Equal(t, 1, s.CriteriaPassed)
-}
-
-func TestConfigRelativeAgent(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "agent config", "ready")
-	write(t, dir, "ready.yaml", "input: status\nexpect: {equals: ready}")
-	c, err := Load(write(t, dir, "essai.yaml", `run:
-  command: [cat, '{config_dir}/agent config']
-scenarios: [ready.yaml]`))
-	require.NoError(t, err)
-	report := c.Run(t.Context(), nil)
-	require.Len(t, report.Results, 1)
-	assert.Equal(t, "pass", report.Results[0].Status)
 }

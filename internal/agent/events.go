@@ -5,22 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"strings"
 )
 
-func events[T any](s string, consume func(T) error) error {
-	dec := json.NewDecoder(strings.NewReader(s))
-	for {
-		var event T
-		err := dec.Decode(&event)
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := consume(event); err != nil {
-			return err
+// events decodes a stream of JSON values. It stops after the first error.
+func events[T any](stream string) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		dec := json.NewDecoder(strings.NewReader(stream))
+		for {
+			var event T
+			err := dec.Decode(&event)
+			if errors.Is(err, io.EOF) {
+				return
+			}
+			if !yield(event, err) || err != nil {
+				return
+			}
 		}
 	}
 }
@@ -38,36 +39,40 @@ type codexEvent struct {
 	Usage Usage `json:"usage"`
 }
 
-func decodeCodex(s string) (Answer, error) {
-	a := Answer{Tools: []string{}}
-	complete := false
-	err := events(s, func(e codexEvent) error {
-		switch e.Type {
+// decodeCodex reads the events of `codex exec --json`.
+// The response is the last agent message. The last turn must complete.
+func decodeCodex(stdout string) (Answer, error) {
+	answer := Answer{Tools: []string{}}
+	completed := false
+	for event, err := range events[codexEvent](stdout) {
+		if err != nil {
+			return Answer{}, err
+		}
+		switch event.Type {
 		case "item.completed":
-			switch e.Item.Type {
+			switch item := event.Item; item.Type {
 			case "agent_message":
-				a.Response = e.Item.Text
+				answer.Response = item.Text
 			case "mcp_tool_call", "dynamic_tool_call":
-				a.Tools = append(a.Tools, e.Item.Tool)
+				answer.Tools = append(answer.Tools, item.Tool)
 			case "command_execution", "file_change", "web_search", "collab_tool_call":
-				a.Tools = append(a.Tools, e.Item.Type)
+				answer.Tools = append(answer.Tools, item.Type)
 			}
 		case "turn.failed":
-			return fmt.Errorf("turn failed: %s", e.Error.Message)
+			return Answer{}, fmt.Errorf("turn failed: %s", event.Error.Message)
 		case "turn.started":
-			complete = false
+			completed = false
 		case "turn.completed":
-			complete, a.Usage = true, e.Usage
+			completed, answer.Usage = true, event.Usage
 		}
-		return nil
-	})
-	if err == nil && !complete {
-		err = errors.New("missing turn.completed")
 	}
-	return a, err
+	if !completed {
+		return Answer{}, errors.New("missing turn.completed")
+	}
+	return answer, nil
 }
 
-type dockerEvent struct {
+type dockerAgentEvent struct {
 	Type     string `json:"type"`
 	Content  string `json:"content"`
 	Error    string `json:"error"`
@@ -79,38 +84,44 @@ type dockerEvent struct {
 	Usage struct {
 		Usage
 
-		Snapshot bool `json:"snapshot_only"`
+		// SnapshotOnly marks an event that refreshes totals without a new model response.
+		SnapshotOnly bool `json:"snapshot_only"`
 	} `json:"usage"`
 }
 
-func decodeDockerAgent(s string) (Answer, error) {
-	a := Answer{Tools: []string{}}
+// decodeDockerAgent reads the events of `docker agent run --exec --json`.
+// The response is the concatenation of the streamed chunks.
+func decodeDockerAgent(stdout string) (Answer, error) {
+	answer := Answer{Tools: []string{}}
 	var response strings.Builder
-	complete := false
-	err := events(s, func(e dockerEvent) error {
-		switch e.Type {
+	completed := false
+	for event, err := range events[dockerAgentEvent](stdout) {
+		if err != nil {
+			return Answer{}, err
+		}
+		switch event.Type {
 		case "agent_choice":
-			response.WriteString(e.Content)
+			response.WriteString(event.Content)
 		case "tool_call":
-			a.Tools = append(a.Tools, e.ToolCall.Function.Name)
+			answer.Tools = append(answer.Tools, event.ToolCall.Function.Name)
 		case "token_usage":
-			a.Cost = e.Usage.Cost
-			if !e.Usage.Snapshot {
-				a.InputTokens += e.Usage.InputTokens
-				a.OutputTokens += e.Usage.OutputTokens
+			usage := event.Usage
+			answer.Cost = usage.Cost
+			if !usage.SnapshotOnly {
+				answer.InputTokens += usage.InputTokens
+				answer.OutputTokens += usage.OutputTokens
 			}
 		case "error":
-			return errors.New(e.Error)
+			return Answer{}, errors.New(event.Error)
 		case "stream_started":
-			complete = false
+			completed = false
 		case "stream_stopped":
-			complete = true
+			completed = true
 		}
-		return nil
-	})
-	if err == nil && !complete {
-		err = errors.New("missing stream_stopped")
 	}
-	a.Response = response.String()
-	return a, err
+	if !completed {
+		return Answer{}, errors.New("missing stream_stopped")
+	}
+	answer.Response = response.String()
+	return answer, nil
 }

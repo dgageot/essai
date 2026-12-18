@@ -6,9 +6,25 @@ import (
 	"fmt"
 	"time"
 
+	"essai/internal/agent"
 	"essai/internal/workspace"
 )
 
+// teardownTimeout bounds cleanup, which runs even after the attempt timed out.
+const teardownTimeout = time.Minute
+
+// Status is the outcome of one attempt.
+type Status string
+
+// Outcomes of an attempt. An error means that the attempt or one of its checks
+// could not run. It says nothing about the agent's answer.
+const (
+	StatusPass  Status = "pass"
+	StatusFail  Status = "fail"
+	StatusError Status = "error"
+)
+
+// Result describes one attempt at a scenario.
 type Result struct {
 	Evidence
 
@@ -16,167 +32,127 @@ type Result struct {
 	Attempt    int     `json:"attempt"`
 	DurationMS int64   `json:"duration_ms"`
 	Checks     []Check `json:"checks,omitempty"`
-	Status     string  `json:"status"`
+	Status     Status  `json:"status"`
 	Error      string  `json:"error,omitempty"`
 }
 
-type Summary struct {
-	Runs           int      `json:"runs"`
-	Passed         int      `json:"passed"`
-	Errors         int      `json:"errors"`
-	Checks         int      `json:"checks"`
-	ChecksPassed   int      `json:"checks_passed"`
-	Criteria       int      `json:"criteria"`
-	CriteriaPassed int      `json:"criteria_passed"`
-	ReportedCost   *float64 `json:"reported_cost,omitempty"`
-	MeanToolF1     *float64 `json:"mean_tool_f1,omitempty"`
-	InputTokens    int64    `json:"input_tokens"`
-	OutputTokens   int64    `json:"output_tokens"`
-	K              int      `json:"k"`
-	PassAtK        float64  `json:"pass_at_k"`
-	PassAllK       float64  `json:"pass_all_k"`
-}
-
+// Report holds every result of a campaign and their summary.
 type Report struct {
 	Results []Result `json:"results"`
 	Summary Summary  `json:"summary"`
 }
 
+// Run attempts every scenario, in order, and calls onResult after each attempt.
+// When ctx is done, it stops and reports the attempts made so far.
 func (c *Campaign) Run(ctx context.Context, onResult func(Result)) Report {
-	var report Report
-scenarios:
-	for _, s := range c.Scenarios {
-		for i := range c.Repeat {
+	results := c.attempts(ctx, onResult)
+	return Report{Results: results, Summary: summarize(c.Repeat, results)}
+}
+
+func (c *Campaign) attempts(ctx context.Context, onResult func(Result)) []Result {
+	var results []Result
+	for _, scenario := range c.Scenarios {
+		for n := 1; n <= c.Repeat; n++ {
 			if ctx.Err() != nil {
-				break scenarios
+				return results
 			}
-			r := c.runOne(ctx, s, i+1)
-			report.Results = append(report.Results, r)
+			r := c.attempt(ctx, scenario, n)
+			results = append(results, r)
 			if onResult != nil {
 				onResult(r)
 			}
 		}
 	}
-	report.Summary = summarize(c.Repeat, report.Results)
-	return report
+	return results
 }
 
-func (c *Campaign) runOne(ctx context.Context, scenario Scenario, attempt int) Result {
+// attempt runs a scenario once, in a fresh copy of its fixture, within the timeout.
+func (c *Campaign) attempt(ctx context.Context, scenario Scenario, n int) Result {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	r := Result{Scenario: scenario.Name, Attempt: attempt, Status: "pass"}
-	r.Input = scenario.Input
-	r.Args = scenario.Args
-	err := workspace.With(ctx, scenario.Fixture, func(w workspace.Workspace) (err error) {
-		defer func() { err = errors.Join(err, c.teardown(ctx, w)) }()
-		for i, command := range c.Setup {
-			if _, err := w.Exec(ctx, w.Expand(command), ""); err != nil {
-				return fmt.Errorf("setup step %d: %w", i+1, err)
-			}
+
+	r := Result{
+		Evidence: Evidence{Input: scenario.Input, Args: scenario.Args},
+		Scenario: scenario.Name,
+		Attempt:  n,
+	}
+	err := workspace.With(ctx, func(w workspace.Workspace) error {
+		// The copy comes before setup. If it fails, there is nothing to tear down.
+		if err := scenario.Fixture.copyTo(w.Dir); err != nil {
+			return err
 		}
-		runner := c.Runner
-		runner.Command = w.Expand(runner.Command)
-		r.Answer, err = runner.Run(ctx, w.Exec, r.Input, r.Args...)
-		if err != nil {
-			return fmt.Errorf("run: %w", err)
-		}
-		g := grader{exec: w.WithPrefix(c.CheckPrefix), evidence: r.Evidence, judge: c.Judge}
-		r.Checks = g.score(ctx, scenario.Expect)
-		return ctx.Err()
+		return c.evaluate(ctx, w, scenario.Expect, &r)
 	})
 	r.DurationMS = time.Since(start).Milliseconds()
-	for _, check := range r.Checks {
-		if check.Error != "" {
-			r.Status = "error"
-			break
-		}
-		if !check.Passed {
-			r.Status = "fail"
-		}
-	}
+	r.Status = status(r.Checks, err)
 	if err != nil {
-		r.Status = "error"
 		r.Error = err.Error()
 	}
 	return r
 }
 
+// evaluate runs setup, the agent, and the checks, and records the evidence in r.
+// Teardown runs in every case, so that a failed attempt leaves nothing behind.
+func (c *Campaign) evaluate(ctx context.Context, w workspace.Workspace, expect Expectations, r *Result) (err error) {
+	defer func() { err = errors.Join(err, c.teardown(ctx, w)) }()
+
+	if err := c.setup(ctx, w); err != nil {
+		return err
+	}
+	if r.Answer, err = runAgent(ctx, w, c.Runner, r.Input, r.Args...); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+	g := grader{exec: w.WithPrefix(c.CheckPrefix), judge: c.Judge, evidence: r.Evidence}
+	r.Checks = g.score(ctx, expect)
+	return ctx.Err()
+}
+
+// setup stops at the first step that fails.
+func (c *Campaign) setup(ctx context.Context, w workspace.Workspace) error {
+	for i, command := range c.Setup {
+		if _, err := w.Exec(ctx, w.Expand(command), ""); err != nil {
+			return fmt.Errorf("setup step %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+// teardown runs every step, even after a failure, a timeout, or an interrupt.
 func (c *Campaign) teardown(ctx context.Context, w workspace.Workspace) error {
 	if len(c.Teardown) == 0 {
 		return nil
 	}
-	// Cleanup must still run after a timeout or interrupt.
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 	defer cancel()
+
 	var failures error
 	for i, command := range c.Teardown {
-		if _, err := w.Exec(cleanup, w.Expand(command), ""); err != nil {
+		if _, err := w.Exec(ctx, w.Expand(command), ""); err != nil {
 			failures = errors.Join(failures, fmt.Errorf("teardown step %d: %w", i+1, err))
 		}
 	}
 	return failures
 }
 
-func summarize(k int, results []Result) Summary {
-	s := Summary{Runs: len(results), K: k}
-	if len(results) == 0 {
-		return s
+// runAgent runs an agent command in a workspace.
+func runAgent(ctx context.Context, w workspace.Workspace, a agent.Config, input string, args ...string) (agent.Answer, error) {
+	a.Command = w.Expand(a.Command)
+	return a.Run(ctx, w.Exec, input, args...)
+}
+
+func status(checks []Check, err error) Status {
+	if err != nil {
+		return StatusError
 	}
-	passes := map[string]int{}
-	var toolCount int
-	var toolSum float64
-	for _, r := range results {
-		count := passes[r.Scenario]
-		switch r.Status {
-		case "pass":
-			s.Passed++
-			count++
-		case "error":
-			s.Errors++
+	result := StatusPass
+	for _, check := range checks {
+		if check.Error != "" {
+			return StatusError
 		}
-		passes[r.Scenario] = count
-		s.InputTokens += r.InputTokens
-		s.OutputTokens += r.OutputTokens
-		if r.Cost != nil {
-			if s.ReportedCost == nil {
-				s.ReportedCost = new(float64)
-			}
-			*s.ReportedCost += *r.Cost
-		}
-		for _, c := range r.Checks {
-			if c.Error != "" {
-				continue
-			}
-			if c.F1 != nil {
-				toolCount++
-				toolSum += *c.F1
-			}
-			s.Checks++
-			if c.Passed {
-				s.ChecksPassed++
-			}
-			if c.Kind == "criteria" {
-				s.Criteria++
-				if c.Passed {
-					s.CriteriaPassed++
-				}
-			}
+		if !check.Passed {
+			result = StatusFail
 		}
 	}
-	if toolCount > 0 {
-		mean := toolSum / float64(toolCount)
-		s.MeanToolF1 = &mean
-	}
-	for _, count := range passes {
-		if count > 0 {
-			s.PassAtK++
-		}
-		if count == k {
-			s.PassAllK++
-		}
-	}
-	s.PassAtK /= float64(len(passes))
-	s.PassAllK /= float64(len(passes))
-	return s
+	return result
 }

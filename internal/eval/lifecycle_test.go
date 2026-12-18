@@ -61,7 +61,7 @@ teardown:
   - [sh, -c, 'echo cleanup >&2; exit 3']
   - [mv, partial, '`+dir+`/cleaned']`, `input: hi
 expect: {equals: hi}`)
-	assert.Equal(t, "error", r.Status)
+	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Error, "setup step 2")
 	assert.Contains(t, r.Error, "teardown step 1")
 	assert.Contains(t, r.Error, "cleanup")
@@ -78,7 +78,7 @@ run:
 teardown:
   - [touch, '`+marker+`']`, `input: hi
 expect: {equals: hi}`)
-	assert.Equal(t, "error", r.Status)
+	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Error, "deadline exceeded")
 	assert.FileExists(t, marker)
 }
@@ -87,7 +87,7 @@ func TestTeardownFailureDoesNotDiscardChecks(t *testing.T) {
 	r := run(t, `run: {command: [cat]}
 teardown: [[false]]`, `input: hello
 expect: {equals: hello}`)
-	assert.Equal(t, "error", r.Status)
+	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Error, "teardown step 1")
 	require.Len(t, r.Checks, 1)
 	assert.True(t, r.Checks[0].Passed)

@@ -5,23 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"essai/internal/agent"
 	"essai/internal/workspace"
 )
 
+// Scenario is one task: what to ask, the files to start from, and what to
+// expect. It can run in any campaign.
 type Scenario struct {
 	Name    string       `yaml:"name"`
 	Input   string       `yaml:"input"`
 	Args    []string     `yaml:"args"`
-	Fixture string       `yaml:"fixture"`
+	Fixture Fixture      `yaml:"fixture"`
 	Expect  Expectations `yaml:"expect"`
 }
 
+// Expectations describe a successful attempt.
 type Expectations struct {
 	Equals      *string             `yaml:"equals"`
 	Contains    []string            `yaml:"contains"`
@@ -33,47 +36,54 @@ type Expectations struct {
 	Checks      map[string][]string `yaml:"checks"`
 }
 
+// loadScenario reads one scenario and checks that the campaign can run it.
+// The name defaults to the file name. Paths are relative to the file.
 func loadScenario(path string, c *Campaign) (Scenario, error) {
 	var s Scenario
 	if err := readYAML(path, &s); err != nil {
-		return s, err
+		return Scenario{}, err
 	}
+	dir := filepath.Dir(path)
 	s.Name = cmp.Or(s.Name, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
-	if strings.TrimSpace(s.Name) == "" || strings.TrimSpace(s.Input) == "" {
-		return s, errors.New("expected a name and input")
-	}
-	if s.Expect.empty() {
-		return s, errors.New("no checks")
-	}
+	s.Fixture = s.Fixture.resolve(dir)
 	for _, command := range s.Expect.Checks {
-		resolveCommand(filepath.Dir(path), command)
+		resolveCommand(dir, command)
 	}
-	if err := s.Expect.validate(c); err != nil {
-		return s, fmt.Errorf("expect: %w", err)
-	}
-	if len(s.Args) > 0 {
-		if !slices.Contains(c.Runner.Command, "{args}") {
-			return s, errors.New("run.command needs an {args} argument")
-		}
-		for _, arg := range s.Args {
-			if strings.ContainsRune(arg, 0) {
-				return s, errors.New("argument contains a null byte")
-			}
-		}
-	}
-	if s.Fixture != "" {
-		if !filepath.IsAbs(s.Fixture) {
-			s.Fixture = filepath.Join(filepath.Dir(path), s.Fixture)
-		}
-		info, err := os.Stat(s.Fixture)
-		if err != nil {
-			return s, fmt.Errorf("fixture: %w", err)
-		}
-		if !info.IsDir() {
-			return s, fmt.Errorf("%s: fixture must be a directory", s.Fixture)
-		}
+	if err := s.validate(c.Runner, c.Judge != nil); err != nil {
+		return Scenario{}, err
 	}
 	return s, nil
+}
+
+func (s Scenario) validate(runner agent.Config, hasJudge bool) error {
+	if strings.TrimSpace(s.Name) == "" || strings.TrimSpace(s.Input) == "" {
+		return errors.New("expected a name and input")
+	}
+	if s.Expect.empty() {
+		return errors.New("no checks")
+	}
+	if err := s.Expect.validate(hasJudge); err != nil {
+		return fmt.Errorf("expect: %w", err)
+	}
+	if err := s.validateArgs(runner); err != nil {
+		return err
+	}
+	return s.Fixture.validate()
+}
+
+func (s Scenario) validateArgs(runner agent.Config) error {
+	if len(s.Args) == 0 {
+		return nil
+	}
+	if !runner.AcceptsArgs() {
+		return errors.New("run.command needs an {args} argument")
+	}
+	for _, arg := range s.Args {
+		if strings.ContainsRune(arg, 0) {
+			return errors.New("argument contains a null byte")
+		}
+	}
+	return nil
 }
 
 func (e Expectations) empty() bool {
@@ -82,8 +92,8 @@ func (e Expectations) empty() bool {
 		len(e.Criteria) == 0 && len(e.Checks) == 0
 }
 
-func (e Expectations) validate(c *Campaign) error {
-	if len(e.Criteria) > 0 && c.Judge == nil {
+func (e Expectations) validate(hasJudge bool) error {
+	if len(e.Criteria) > 0 && !hasJudge {
 		return errors.New("criteria require a judge")
 	}
 	if e.MaxCost != nil && (*e.MaxCost < 0 || math.IsNaN(*e.MaxCost) || math.IsInf(*e.MaxCost, 0)) {

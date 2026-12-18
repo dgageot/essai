@@ -1,3 +1,4 @@
+// Command essai evaluates AI agents against reusable scenarios.
 package main
 
 import (
@@ -11,20 +12,31 @@ import (
 	"essai/internal/cli"
 )
 
+// Exit codes. Keep them in sync with the usage text in internal/cli.
+const (
+	exitChecksFailed = 1
+	exitError        = 2
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-
-	err := cli.Run(ctx, os.Args[1:], os.Stdout)
+	code := exitCode(cli.Run(ctx, os.Args[1:], os.Stdout))
 	stop()
+	os.Exit(code)
+}
 
-	if err == nil {
-		return
-	}
-	if errors.Is(err, cli.ErrChecksFailed) {
-		os.Exit(1)
-	}
-	if !errors.Is(err, cli.ErrExecution) {
+// exitCode maps an error to an exit code. It prints the error, unless the
+// report already describes it.
+func exitCode(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, cli.ErrChecksFailed):
+		return exitChecksFailed
+	case errors.Is(err, cli.ErrExecution):
+		return exitError
+	default:
 		fmt.Fprintln(os.Stderr, err)
+		return exitError
 	}
-	os.Exit(2)
 }

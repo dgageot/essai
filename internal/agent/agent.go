@@ -1,3 +1,4 @@
+// Package agent runs an agent command and decodes its answer.
 package agent
 
 import (
@@ -6,92 +7,144 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"essai/internal/workspace"
 )
 
+// Placeholders that a command replaces with scenario data.
+const (
+	inputPlaceholder = "{input}"
+	argsPlaceholder  = "{args}"
+)
+
+// Config describes a command and the format of its standard output.
 type Config struct {
 	Command []string `yaml:"command"`
 	Output  string   `yaml:"output"`
 }
 
+// Answer is what an agent reports for one input.
 type Answer struct {
 	Usage
 
-	Response string   `json:"response"`
-	Tools    []string `json:"tools"`
+	Response string `json:"response"`
+	// Tools is nil when the output format does not report tool calls.
+	Tools []string `json:"tools"`
 }
 
+// Usage is the cost of an answer, as reported by the agent.
 type Usage struct {
 	InputTokens  int64    `json:"input_tokens,omitempty"`
 	OutputTokens int64    `json:"output_tokens,omitempty"`
 	Cost         *float64 `json:"cost,omitempty"`
 }
 
-type decoder func(string) (Answer, error)
+type decoder func(stdout string) (Answer, error)
 
-var formats = map[string]decoder{
-	"text":         func(s string) (Answer, error) { return Answer{Response: strings.TrimSpace(s)}, nil },
+// decoders maps each output format to its decoder.
+var decoders = map[string]decoder{
+	"text":         decodeText,
 	"json":         decodeJSON,
 	"codex":        decodeCodex,
 	"docker-agent": decodeDockerAgent,
 }
 
+// Validate checks the command and the output format.
 func (c Config) Validate() error {
 	if err := workspace.ValidateCommand(c.Command); err != nil {
 		return err
 	}
-	if c.Command[0] == "{input}" || c.Command[0] == "{args}" {
+	if executable := c.Command[0]; executable == inputPlaceholder || executable == argsPlaceholder {
 		return errors.New("scenario data cannot be the executable")
 	}
-	if formats[cmp.Or(c.Output, "text")] == nil {
-		return fmt.Errorf("unknown output %q", c.Output)
-	}
-	return nil
+	_, err := c.decoder()
+	return err
 }
 
-func (c Config) Run(ctx context.Context, exec workspace.Exec, input string, extra ...string) (Answer, error) {
-	// Only substitute whole arguments. Never paste a prompt into shell source.
-	var args []string
-	stdin := input
-	for _, arg := range c.Command {
-		switch arg {
-		case "{input}":
-			args = append(args, input)
-			stdin = ""
-		case "{args}":
-			args = append(args, extra...)
-		default:
-			args = append(args, arg)
-		}
-	}
-	stdout, err := exec(ctx, args, stdin)
+// AcceptsArgs reports whether the command forwards scenario arguments.
+func (c Config) AcceptsArgs() bool {
+	return slices.Contains(c.Command, argsPlaceholder)
+}
+
+// Run passes input and args to the command, then decodes its standard output.
+func (c Config) Run(ctx context.Context, exec workspace.Exec, input string, args ...string) (Answer, error) {
+	decode, err := c.decoder()
 	if err != nil {
 		return Answer{}, err
 	}
-	answer, err := formats[cmp.Or(c.Output, "text")](stdout)
+	command, stdin := c.expand(input, args)
+	stdout, err := exec(ctx, command, stdin)
 	if err != nil {
-		return Answer{}, fmt.Errorf("decode %s: %w", c.Output, err)
+		return Answer{}, err
 	}
-	if answer.InputTokens < 0 || answer.OutputTokens < 0 || (answer.Cost != nil && *answer.Cost < 0) {
-		return Answer{}, errors.New("agent reported negative usage")
+	answer, err := decode(stdout)
+	if err != nil {
+		return Answer{}, fmt.Errorf("decode %s: %w", c.format(), err)
+	}
+	if err := answer.validate(); err != nil {
+		return Answer{}, err
 	}
 	return answer, nil
 }
 
-func decodeJSON(s string) (Answer, error) {
+func (c Config) format() string {
+	return cmp.Or(c.Output, "text")
+}
+
+func (c Config) decoder() (decoder, error) {
+	decode, ok := decoders[c.format()]
+	if !ok {
+		return nil, fmt.Errorf("unknown output %q", c.Output)
+	}
+	return decode, nil
+}
+
+// expand replaces the placeholders with scenario data. Each value stays a
+// whole argument, so a prompt is never parsed as shell source. The input goes
+// to standard input unless the command has an input placeholder.
+func (c Config) expand(input string, args []string) (command []string, stdin string) {
+	stdin = input
+	for _, arg := range c.Command {
+		switch arg {
+		case inputPlaceholder:
+			command = append(command, input)
+			stdin = ""
+		case argsPlaceholder:
+			command = append(command, args...)
+		default:
+			command = append(command, arg)
+		}
+	}
+	return command, stdin
+}
+
+// validate rejects usage that would corrupt the totals of a campaign.
+func (a Answer) validate() error {
+	if a.InputTokens < 0 || a.OutputTokens < 0 || (a.Cost != nil && *a.Cost < 0) {
+		return errors.New("agent reported negative usage")
+	}
+	return nil
+}
+
+func decodeText(stdout string) (Answer, error) {
+	return Answer{Response: strings.TrimSpace(stdout)}, nil
+}
+
+func decodeJSON(stdout string) (Answer, error) {
+	// The pointer distinguishes an empty response from a missing one.
 	var result struct {
 		Usage
 
 		Response *string  `json:"response"`
 		Tools    []string `json:"tools"`
 	}
-	if err := json.Unmarshal([]byte(s), &result); err != nil {
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		return Answer{}, err
 	}
 	if result.Response == nil {
 		return Answer{}, errors.New("missing response")
 	}
-	return Answer{Response: *result.Response, Tools: result.Tools, Usage: result.Usage}, nil
+	return Answer{Usage: result.Usage, Response: *result.Response, Tools: result.Tools}, nil
 }
