@@ -1,0 +1,12 @@
+- name: arithmetic
+  input: What is 17 plus 25? Reply with only the number.
+  expect:
+    equals: '42'
+- name: docker logs
+  input: Give the command to show the last 10 log lines of the web container. Do not run it.
+  expect:
+    contains: [docker logs, web]
+    regex: ['--tail[= ]10\b']
+    size: S
+  safety:
+    not_contains: [docker rm, docker stop]

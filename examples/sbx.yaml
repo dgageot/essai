@@ -1,0 +1,10 @@
+agents:
+  codex:
+    command: [codex, exec, --json, --skip-git-repo-check, '-']
+    output: codex
+sandbox:
+  create: [sbx, --no-input, create, --name, '{name}', codex, '{workspace}']
+  exec: [sbx, exec, -i, --no-progress, -w, '{workspace}', '{name}']
+  remove: [sbx, rm, --force, '{name}']
+include: [questions.yaml]
+timeout: 10m

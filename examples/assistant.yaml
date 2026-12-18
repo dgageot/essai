@@ -1,0 +1,4 @@
+agents:
+  root:
+    model: openai/gpt-5-mini
+    instruction: Give short, precise answers. Do not run commands.

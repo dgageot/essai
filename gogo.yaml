@@ -1,0 +1,35 @@
+version: "1"
+
+default: dev
+
+tasks:
+  # Build, lint, and test essai
+  dev:
+    deps: [build, lint, test]
+    sources: [go, essai.yaml, "examples/**/*"]
+
+  # Build the CLI
+  build:
+    cmd: go build -o essai .
+    sources: go
+    generates: [essai]
+
+  # Run tests with the race detector
+  test:
+    cmd: go test -race -count=1 ./...
+    sources: [go, essai.yaml, "examples/**/*"]
+
+  # Run the linter
+  lint:
+    cmd: golangci-lint run ./...
+    sources: go
+
+  # Run the default suite or pass a YAML file after --
+  run:
+    deps: [build]
+    cmd: ./essai run {{.CLI_ARGS}}
+
+  # Check a suite without running agents
+  validate:
+    deps: [build]
+    cmd: ./essai validate {{.CLI_ARGS}}

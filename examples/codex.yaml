@@ -1,0 +1,6 @@
+agents:
+  codex:
+    command: [codex, exec, --json, --ephemeral, --skip-git-repo-check, --sandbox, workspace-write, '-']
+    output: codex
+timeout: 3m
+include: [file-task.yaml]

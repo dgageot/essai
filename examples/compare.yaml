@@ -1,0 +1,13 @@
+agents:
+  codex:
+    command: [codex, exec, --json, --ephemeral, --skip-git-repo-check, '-']
+    output: codex
+  docker-agent:
+    command: [docker, agent, run, --exec, --json, --safety, restricted, minimal, '-']
+    output: docker-agent
+  pi:
+    command: [pi, --print, --no-session, '{input}']
+include: [questions.yaml]
+repeat: 3
+timeout: 2m
+output: json
