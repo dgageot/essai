@@ -11,6 +11,17 @@ import (
 // configDirPrefix marks an argument as a path relative to its YAML file.
 const configDirPrefix = "{config_dir}/"
 
+// YAMLError keeps the exact input that failed, including for in-memory files.
+// Error deliberately omits the source: only the CLI decides when to show it.
+type YAMLError struct {
+	Path   string
+	Source []byte
+	Err    error
+}
+
+func (e *YAMLError) Error() string { return e.Err.Error() }
+func (e *YAMLError) Unwrap() error { return e.Err }
+
 // readYAML decodes a campaign or a scenario. It rejects unknown fields,
 // so that a typo is an error instead of a setting that is silently ignored.
 func (open openDir) readYAML(path string, dest any) error {
@@ -24,7 +35,11 @@ func (open openDir) readYAML(path string, dest any) error {
 		return err
 	}
 
-	return yaml.Load(data, dest, yaml.WithKnownFields())
+	if err := yaml.Load(data, dest, yaml.WithKnownFields()); err != nil {
+		return &YAMLError{Path: path, Source: data, Err: err}
+	}
+
+	return nil
 }
 
 // resolveCommand resolves marked arguments relative to the declaring YAML.

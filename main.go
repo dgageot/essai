@@ -41,7 +41,7 @@ func exitCode(err error) int {
 	case errors.Is(err, cli.ErrExecution), errors.Is(err, cli.ErrUsage):
 		return exitError
 	default:
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, cli.FormatError(os.Stderr, err))
 		return exitError
 	}
 }
