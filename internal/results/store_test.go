@@ -13,14 +13,20 @@ import (
 
 func testCampaign(t *testing.T) *eval.Campaign {
 	t.Helper()
-	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "fixture"), 0o700))
-	for name, data := range map[string]string{
+	return loadCampaign(t, map[string]string{
 		"campaign.yaml": "scenarios: [case.yaml]\nresults: runs\nrun: {command: [cat]}\n",
 		"case.yaml":     "fixture: fixture\ninput: hi\nexpect: {equals: hi}\n",
 		"fixture/data":  "hello",
-	} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600))
+	})
+}
+
+func loadCampaign(t *testing.T, files map[string]string) *eval.Campaign {
+	t.Helper()
+	dir := t.TempDir()
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	}
 	c, err := eval.Load(filepath.Join(dir, "campaign.yaml"))
 	require.NoError(t, err)
@@ -50,4 +56,21 @@ func TestLiveRunAndCrashRecovery(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "case", got[0].Scenario)
+}
+
+func TestFailedAppendIsNotRecorded(t *testing.T) {
+	c := testCampaign(t)
+	s, err := createStore(t.Context(), c, nil)
+	require.NoError(t, err)
+	require.NoError(t, s.append(eval.Result{Scenario: "case", Attempt: 1, Status: eval.StatusPass}))
+	require.NoError(t, s.log.Close())
+	s.log, err = os.Open(filepath.Join(s.Dir, "results.jsonl")) // read-only: the next write fails
+	require.NoError(t, err)
+
+	err = s.append(eval.Result{Scenario: "case", Attempt: 2, Status: eval.StatusPass})
+
+	require.Error(t, err)
+	require.Len(t, s.records, 1)
+	assert.Equal(t, eval.Key{Scenario: "case", Attempt: 1}, s.records[0].Key)
+	require.NoError(t, s.close())
 }

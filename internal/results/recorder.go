@@ -1,9 +1,12 @@
 package results
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 
 	"essai/internal/eval"
 )
@@ -48,7 +51,47 @@ func (r *Recorder) Run(ctx context.Context, opts Options) (run *Run, err error) 
 	}
 
 	report, err := r.campaign.Execute(ctx, execution)
-	run = &Run{Reader: &s.Reader, Summary: report.Summary}
+	run = &Run{Reader: &s.Reader, Summary: report.Summary, records: s.records}
 
 	return run, errors.Join(err, s.finish(run.Summary))
+}
+
+// VisitOrderedJSON visits the JSON that this run saved for each attempt, in
+// scenario and attempt order. It reads each record at the position noted when
+// saving it, without parsing the log again: only positions stay in memory, and
+// a partial final write does not hide the attempts saved before it. The log
+// must support io.ReaderAt, as disk files and fstest.MapFS files do.
+func (r *Run) VisitOrderedJSON(ctx context.Context, visit func(*io.SectionReader) error) error {
+	f, err := r.fsys.Open("results.jsonl")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	log, ok := f.(io.ReaderAt)
+	if !ok {
+		return errors.New("ordered JSON requires random access to results.jsonl")
+	}
+
+	saved := make(map[string][]record)
+	for _, attempt := range r.records {
+		saved[attempt.Scenario] = append(saved[attempt.Scenario], attempt)
+	}
+
+	for _, scenario := range r.Summary.Scenarios {
+		attempts := saved[scenario.Name]
+		slices.SortFunc(attempts, func(a, b record) int { return cmp.Compare(a.Attempt, b.Attempt) })
+
+		for _, attempt := range attempts {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
+			if err := visit(io.NewSectionReader(log, attempt.offset, attempt.size)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }

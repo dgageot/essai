@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -21,8 +22,16 @@ const version = 1
 type store struct {
 	Reader
 
-	log  *os.File
-	lock *flock.Flock
+	log     *os.File
+	lock    *flock.Flock
+	records []record
+}
+
+// record locates the JSON of one saved attempt in results.jsonl.
+type record struct {
+	eval.Key
+
+	offset, size int64
 }
 
 // Check recovery against the fingerprints we will save before creating files.
@@ -105,12 +114,29 @@ func (s *store) close() error {
 }
 
 // append writes a single recoverable record. Only the coordinator calls it.
+// It notes the position of the record once the record is safely on disk. A
+// failed write can leave a partial line, which the report must never reach.
 func (s *store) append(r eval.Result) error {
-	if err := json.NewEncoder(s.log).Encode(r); err != nil {
+	data, err := json.Marshal(r)
+	if err != nil {
 		return err
 	}
 
-	return s.log.Sync()
+	offset, err := s.log.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return err
+	}
+
+	if _, err := s.log.Write(append(data, '\n')); err != nil {
+		return err
+	}
+
+	if err := s.log.Sync(); err != nil {
+		return err
+	}
+
+	s.records = append(s.records, record{r.Key(), offset, int64(len(data))})
+	return nil
 }
 
 func (s *store) finish(summary eval.Summary) error {

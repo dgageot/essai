@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,6 +19,18 @@ import (
 
 func echo(_ context.Context, _ []string, stdin string, _ ...string) (string, error) {
 	return stdin, nil
+}
+
+func orderedJSON(t *testing.T, run *Run) []string {
+	t.Helper()
+	var records []string
+	err := run.VisitOrderedJSON(t.Context(), func(record *io.SectionReader) error {
+		data, err := io.ReadAll(record)
+		records = append(records, string(data))
+		return err
+	})
+	require.NoError(t, err)
+	return records
 }
 
 func TestRecorderDefersPersistenceUntilRun(t *testing.T) {
@@ -184,4 +197,82 @@ func TestRecorderStopsOnReplayFailure(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, saved, 1)
 	assert.Equal(t, events[0].Key, saved[0].Key())
+}
+
+func TestRunVisitsSavedJSONInCampaignOrder(t *testing.T) {
+	c := loadCampaign(t, map[string]string{
+		"campaign.yaml": "scenarios: [z.yaml, a.yaml]\nrepeat: 2\nresults: runs\nrun: {command: [cat]}\n",
+		"z.yaml":        "input: hi\nexpect: {equals: hi}\n",
+		"a.yaml":        "input: hi\nexpect: {equals: hi}\n",
+	})
+	run, err := New(c, nil).Run(t.Context(), Options{Exec: echo})
+	require.NoError(t, err)
+
+	records := orderedJSON(t, run)
+
+	// Attempts run in rounds, so the log holds z1, a1, z2, a2.
+	log, err := os.ReadFile(filepath.Join(run.Dir, "results.jsonl"))
+	require.NoError(t, err)
+	var keys []eval.Key
+	for _, record := range records {
+		var key eval.Key
+		require.NoError(t, json.Unmarshal([]byte(record), &key))
+		keys = append(keys, key)
+		assert.Contains(t, string(log), record+"\n")
+	}
+	assert.Equal(t, []eval.Key{
+		{Scenario: "z", Attempt: 1},
+		{Scenario: "z", Attempt: 2},
+		{Scenario: "a", Attempt: 1},
+		{Scenario: "a", Attempt: 2},
+	}, keys)
+}
+
+func TestRunKeepsAttemptsSavedBeforeFailedWrite(t *testing.T) {
+	c := testCampaign(t)
+	failure := errors.New("disk full")
+	var dir string
+	opts := Options{
+		Exec:  echo,
+		OnDir: func(path string) { dir = path },
+		OnEvent: func(e eval.Event) error {
+			if e.Result == nil {
+				return nil
+			}
+
+			// A failed write can leave the start of the next record behind.
+			f, err := os.OpenFile(filepath.Join(dir, "results.jsonl"), os.O_WRONLY|os.O_APPEND, 0)
+			require.NoError(t, err)
+			_, err = f.WriteString(`{"scenario":`)
+			require.NoError(t, err)
+			require.NoError(t, f.Close())
+			return failure
+		},
+	}
+	run, err := New(c, nil).Run(t.Context(), opts)
+	require.ErrorIs(t, err, failure)
+
+	records := orderedJSON(t, run)
+
+	require.Len(t, records, 1)
+	var key eval.Key
+	require.NoError(t, json.Unmarshal([]byte(records[0]), &key))
+	assert.Equal(t, eval.Key{Scenario: "case", Attempt: 1}, key)
+}
+
+func TestRunVisitsScenarioNamedWithInvalidUTF8(t *testing.T) {
+	c := loadCampaign(t, map[string]string{
+		"campaign.yaml": "scenarios: [case.yaml]\nresults: runs\nrun: {command: [cat]}\n",
+		"case.yaml":     "name: !!binary /w==\ninput: hi\nexpect: {equals: hi}\n",
+	})
+	run, err := New(c, nil).Run(t.Context(), Options{Exec: echo})
+	require.NoError(t, err)
+
+	records := orderedJSON(t, run)
+
+	// JSON cannot hold the name as it is, so the saved name differs from the campaign's.
+	require.Len(t, records, 1)
+	var key eval.Key
+	require.NoError(t, json.Unmarshal([]byte(records[0]), &key))
+	assert.Equal(t, eval.Key{Scenario: "\ufffd", Attempt: 1}, key)
 }

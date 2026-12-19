@@ -35,6 +35,7 @@ type Run struct {
 	*Reader
 
 	Summary eval.Summary
+	records []record // The attempts that this run saved, in completion order.
 }
 
 // Status is the persisted state of a run, independent of its check results.
