@@ -1,7 +1,7 @@
 package eval
 
 import (
-	"os"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -13,16 +13,20 @@ const configDirPrefix = "{config_dir}/"
 
 // readYAML decodes a campaign or a scenario. It rejects unknown fields,
 // so that a typo is an error instead of a setting that is silently ignored.
-func readYAML(path string, dest any) error {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: campaigns and scenarios are user-selected files.
+func (open openDir) readYAML(path string, dest any) error {
+	fsys, err := open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	data, err := fs.ReadFile(fsys, filepath.Base(path))
 	if err != nil {
 		return err
 	}
 	return yaml.Load(data, dest, yaml.WithKnownFields())
 }
 
-// resolveCommand makes the marked arguments absolute, because commands run in
-// a fresh workspace. It leaves other arguments alone: they can be script bodies.
+// resolveCommand resolves marked arguments relative to the declaring YAML.
+// It leaves other arguments alone: they can be script bodies.
 func resolveCommand(dir string, command []string) {
 	for i, arg := range command {
 		if path, ok := strings.CutPrefix(arg, configDirPrefix); ok {

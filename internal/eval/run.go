@@ -119,7 +119,7 @@ func (a *attempt) run(parent context.Context, s Scenario, n int) Result {
 	}
 	a.enter(PhaseFixture)
 	err := workspace.With(ctx, func(w workspace.Workspace) error {
-		if err := s.Fixture.copyTo(w.Dir); err != nil {
+		if err := s.copyFixture(w.Dir); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,8 +15,6 @@ import (
 )
 
 func TestJudgeConfig(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "case.yaml", "input: hi\nexpect: {criteria: [polite]}")
 	const config = `run: {command: [cat]}
 scenarios: [case.yaml]
 judge:
@@ -23,13 +22,20 @@ judge:
   batch: true
   concurrency: `
 
-	c, err := Load(write(t, dir, "campaign.yaml", config+"2"))
+	files := fstest.MapFS{
+		"campaign.yaml": file(config + "2"),
+		"case.yaml":     file("input: hi\nexpect: {criteria: [polite]}"),
+	}
+
+	c, err := LoadFS(files, "campaign.yaml")
 
 	require.NoError(t, err)
 	assert.True(t, c.Judge.Batch)
 	assert.Equal(t, 2, c.Judge.Concurrency)
 
-	_, err = Load(write(t, dir, "campaign.yaml", config+"-1"))
+	files["campaign.yaml"] = file(config + "-1")
+
+	_, err = LoadFS(files, "campaign.yaml")
 
 	require.ErrorContains(t, err, "judge: concurrency")
 }
@@ -186,10 +192,12 @@ judge:
 }
 
 func TestRepeatedJudgeInvalidRound(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "seen")
+
 	r := run(t, `run: {command: [cat]}
 judge:
   repeat: 2
-  command: [sh, -c, 'if test -e "$1"; then echo oops; else touch "$1"; echo ''{"passed":true,"reason":"ok"}''; fi', judge, '{config_dir}/seen']`, "input: hi\nexpect: {criteria: [correct]}")
+  command: [sh, -c, 'if test -e "$1"; then echo oops; else touch "$1"; echo ''{"passed":true,"reason":"ok"}''; fi', judge, '`+marker+`']`, "input: hi\nexpect: {criteria: [correct]}")
 
 	assert.Equal(t, StatusError, r.Status)
 	require.Len(t, r.Checks, 1)
@@ -202,15 +210,17 @@ judge:
 }
 
 func TestJudgeRepeatValidation(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "case.yaml", "input: hi\nexpect: {criteria: [correct]}")
-
 	for _, config := range []string{
 		"run: {command: [cat]}\njudge: {command: [cat], repeat: -1}",
 		"run: {command: [cat]}\njudge: {command: [cat], repeat: 0}",
 		"run: {command: [cat], repeat: 3}\njudge: {command: [cat]}",
 	} {
-		_, err := Load(write(t, dir, "campaign.yaml", "scenarios: [case.yaml]\n"+config))
+		files := fstest.MapFS{
+			"campaign.yaml": file("scenarios: [case.yaml]\n" + config),
+			"case.yaml":     file("input: hi\nexpect: {criteria: [correct]}"),
+		}
+
+		_, err := LoadFS(files, "campaign.yaml")
 
 		require.ErrorContains(t, err, "repeat")
 	}

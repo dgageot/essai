@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,23 +17,31 @@ func write(t *testing.T, dir, name, content string) string {
 	return path
 }
 
+func file(content string) *fstest.MapFile {
+	return &fstest.MapFile{Data: []byte(content)}
+}
+
 func run(t *testing.T, campaign, scenario string) Result {
 	t.Helper()
-	dir := t.TempDir()
-	write(t, dir, "case.yaml", scenario)
-	c, err := Load(write(t, dir, "essai.yaml", campaign+"\nscenarios: [case.yaml]\n"))
+	files := fstest.MapFS{
+		"essai.yaml": file(campaign + "\nscenarios: [case.yaml]\n"),
+		"case.yaml":  file(scenario),
+	}
+	c, err := LoadFS(files, "essai.yaml")
 	require.NoError(t, err)
 	report := c.Run(t.Context(), nil)
 	require.Len(t, report.Results, 1)
 	return report.Results[0]
 }
 
-// loadInvalid returns the error that Load reports for an invalid scenario.
+// loadInvalid returns the error reported for an invalid scenario.
 func loadInvalid(t *testing.T, scenario string) error {
 	t.Helper()
-	dir := t.TempDir()
-	write(t, dir, "hi.yaml", "input: hi\n"+scenario)
-	_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [hi.yaml]"))
+	files := fstest.MapFS{
+		"campaign.yaml": file("run: {command: [cat]}\nscenarios: [hi.yaml]"),
+		"hi.yaml":       file("input: hi\n" + scenario),
+	}
+	_, err := LoadFS(files, "campaign.yaml")
 	require.ErrorContains(t, err, "hi.yaml")
 	return err
 }

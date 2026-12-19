@@ -1,9 +1,12 @@
 package eval
 
 import (
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -11,10 +14,12 @@ import (
 )
 
 func TestCampaignDefaults(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "hi.yaml", "input: hi\nexpect: {equals: hi}")
+	files := fstest.MapFS{
+		"campaign.yaml": file("run: {command: [cat]}\nscenarios: [hi.yaml]"),
+		"hi.yaml":       file("input: hi\nexpect: {equals: hi}"),
+	}
 
-	c, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [hi.yaml]"))
+	c, err := LoadFS(files, "campaign.yaml")
 
 	require.NoError(t, err)
 	assert.Equal(t, 5*time.Minute, c.Timeout)
@@ -23,15 +28,14 @@ func TestCampaignDefaults(t *testing.T) {
 }
 
 func TestScenarioPatterns(t *testing.T) {
-	dir := t.TempDir()
-	cases := filepath.Join(dir, "cases")
-	require.NoError(t, os.Mkdir(cases, 0o700))
-	for _, name := range []string{"c", "b", "a"} {
-		write(t, cases, name+".yaml", `input: hi
-expect: {equals: hi}`)
+	files := fstest.MapFS{
+		"campaign.yaml": file(`run: {command: [cat]}
+scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`),
 	}
-	c, err := Load(write(t, dir, "campaign.yaml", `run: {command: [cat]}
-scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
+	for _, name := range []string{"c", "b", "a"} {
+		files["cases/"+name+".yaml"] = file("input: hi\nexpect: {equals: hi}")
+	}
+	c, err := LoadFS(files, "campaign.yaml")
 	require.NoError(t, err)
 
 	report := c.Run(t.Context(), nil)
@@ -43,11 +47,37 @@ scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
 	assert.Equal(t, []string{"c", "a", "b"}, names)
 }
 
-// scenarioNames loads a campaign and returns its scenarios in order.
-func scenarioNames(t *testing.T, campaign string) []string {
-	t.Helper()
-	c, err := Load(campaign)
+func TestRecursiveSelectorSkipsSavedCampaigns(t *testing.T) {
+	files := fstest.MapFS{
+		"essai.yaml": file(`run: {command: [cat]}
+scenarios: ['**/*.yaml']
+exclude: [essai.yaml]`),
+		".essai/results/previous/campaign.yaml": file("not a scenario"),
+		".essai/results/previous/metadata.json": file("{}"),
+		"cases/campaign.yaml":                   file("input: hi\nexpect: {equals: hi}"),
+	}
+
+	c, err := LoadFS(files, "essai.yaml")
+
 	require.NoError(t, err)
+	require.Len(t, c.Scenarios, 1)
+	assert.Equal(t, filepath.Join("cases", "campaign.yaml"), c.Scenarios[0].Path)
+}
+
+func TestLoadFSRejectsPathsOutsideRoot(t *testing.T) {
+	for _, selector := range []string{"../cases/*.yaml", "/cases/*.yaml"} {
+		files := fstest.MapFS{
+			"essai.yaml":    file("run: {command: [cat]}\nscenarios: ['" + selector + "']"),
+			"cases/hi.yaml": file("input: hi\nexpect: {equals: hi}"),
+		}
+
+		_, err := LoadFS(files, "essai.yaml")
+
+		require.ErrorIs(t, err, fs.ErrInvalid, selector)
+	}
+}
+
+func scenarioNames(c *Campaign) []string {
 	var names []string
 	for _, s := range c.Scenarios {
 		names = append(names, s.Name)
@@ -56,24 +86,25 @@ func scenarioNames(t *testing.T, campaign string) []string {
 }
 
 func TestCampaignDirectoryIsNotAPattern(t *testing.T) {
-	for _, name := range []string{"evals {v2}", "evals [v2]", "{a,b}", "plain"} {
-		t.Run(name, func(t *testing.T) {
-			parent := t.TempDir()
-			dir := filepath.Join(parent, name)
-			for _, file := range []string{
+	for _, dir := range []string{"evals {v2}", "evals [v2]", "{a,b}", "plain"} {
+		t.Run(dir, func(t *testing.T) {
+			campaign := path.Join(dir, "campaign.yaml")
+			files := fstest.MapFS{
+				campaign: file(`run: {command: [cat]}
+scenarios: [cases/a.yaml, 'cases/**/*.yaml', '../shared/*.yaml']
+exclude: [cases/slow.yaml, 'cases/deep/skip/**', ../shared/e.yaml]`),
+			}
+			for _, name := range []string{
 				"cases/a.yaml", "cases/slow.yaml", "cases/deep/b.yaml", "cases/deep/skip/c.yaml",
 				"../shared/d.yaml", "../shared/e.yaml",
 			} {
-				path := filepath.Join(dir, file)
-				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-				write(t, filepath.Dir(path), filepath.Base(path), "input: hi\nexpect: {equals: hi}")
+				files[path.Join(dir, name)] = file("input: hi\nexpect: {equals: hi}")
 			}
 
-			names := scenarioNames(t, write(t, dir, "campaign.yaml", `run: {command: [cat]}
-scenarios: [cases/a.yaml, 'cases/**/*.yaml', '../shared/*.yaml']
-exclude: [cases/slow.yaml, 'cases/deep/skip/**', ../shared/e.yaml]`))
+			c, err := LoadFS(files, campaign)
 
-			assert.Equal(t, []string{"a", "b", "d"}, names)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"a", "b", "d"}, scenarioNames(c))
 		})
 	}
 }
@@ -85,13 +116,15 @@ func TestAbsoluteScenarioPatterns(t *testing.T) {
 	for _, name := range []string{"a", "b", "c"} {
 		write(t, cases, name+".yaml", "input: hi\nexpect: {equals: hi}")
 	}
-
-	names := scenarioNames(t, write(t, t.TempDir(), "campaign.yaml", "run: {command: [cat]}\n"+
+	campaign := write(t, t.TempDir(), "campaign.yaml", "run: {command: [cat]}\n"+
 		"scenarios: ['"+filepath.Join(cases, "*.yaml")+"', '"+filepath.Join(cases, "c.yaml")+"']\n"+
-		"exclude: ['"+filepath.Join(cases, "b.yaml")+"', a.yaml]"))
+		"exclude: ['"+filepath.Join(cases, "b.yaml")+"', a.yaml]")
 
+	c, err := Load(campaign)
+
+	require.NoError(t, err)
 	// A relative exclusion only applies below the campaign.
-	assert.Equal(t, []string{"a", "c"}, names)
+	assert.Equal(t, []string{"a", "c"}, scenarioNames(c))
 }
 
 func TestInvalidCampaigns(t *testing.T) {
@@ -116,12 +149,13 @@ func TestInvalidCampaigns(t *testing.T) {
 		{"duplicate name", agent + "scenarios: [hi.yaml, hello.yaml]", "duplicate scenario"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			for _, file := range []string{"hi.yaml", "hello.yaml"} {
-				write(t, dir, file, "name: hi\ninput: hi\nexpect: {equals: hi}")
+			files := fstest.MapFS{
+				"bad.yaml":   file(tc.config),
+				"hi.yaml":    file("name: hi\ninput: hi\nexpect: {equals: hi}"),
+				"hello.yaml": file("name: hi\ninput: hi\nexpect: {equals: hi}"),
 			}
 
-			_, err := Load(write(t, dir, "bad.yaml", tc.config))
+			_, err := LoadFS(files, "bad.yaml")
 
 			require.ErrorContains(t, err, tc.detail)
 		})
@@ -144,20 +178,20 @@ scenarios: [ready.yaml]`))
 }
 
 func TestFilterScenarios(t *testing.T) {
-	dir := t.TempDir()
-	sub := filepath.Join(dir, "cases", "nested", "deep")
-	require.NoError(t, os.MkdirAll(sub, 0o700))
-	write(t, sub, "good.yaml", "input: hi\ntags: [coding]\nexpect: {equals: hi}")
-	write(t, sub, "slow.yaml", "input: hi\ntags: [coding, slow]\nexpect: {equals: hi}")
-	write(t, sub, "ignored.yaml", "invalid: definition")
-	write(t, dir, "cases/other.yaml", "input: hi\ntags: [other]\nexpect: {equals: hi}")
-
-	c, err := Load(write(t, dir, "campaign.yaml", `scenarios: [cases/**/*.yaml]
+	files := fstest.MapFS{
+		"campaign.yaml": file(`scenarios: [cases/**/*.yaml]
 exclude: [cases/**/ignored.yaml]
 tags:
   include: [coding]
   exclude: [slow]
-run: {command: [cat]}`))
+run: {command: [cat]}`),
+		"cases/nested/deep/good.yaml":    file("input: hi\ntags: [coding]\nexpect: {equals: hi}"),
+		"cases/nested/deep/slow.yaml":    file("input: hi\ntags: [coding, slow]\nexpect: {equals: hi}"),
+		"cases/nested/deep/ignored.yaml": file("invalid: definition"),
+		"cases/other.yaml":               file("input: hi\ntags: [other]\nexpect: {equals: hi}"),
+	}
+
+	c, err := LoadFS(files, "campaign.yaml")
 
 	require.NoError(t, err)
 	require.Len(t, c.Scenarios, 1)
@@ -178,10 +212,12 @@ func TestCostLimitNeedsReportedCosts(t *testing.T) {
 		{"no cost limit", "run: {command: [cat], output: codex}\njudge: {command: [cat]}\nlimits: {errors: 1}", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
+			files := fstest.MapFS{
+				"campaign.yaml": file("scenarios: [case.yaml]\n" + tc.config),
+				"case.yaml":     file("input: hi\nexpect: {equals: hi}"),
+			}
 
-			_, err := Load(write(t, dir, "campaign.yaml", "scenarios: [case.yaml]\n"+tc.config))
+			_, err := LoadFS(files, "campaign.yaml")
 
 			if tc.detail == "" {
 				require.NoError(t, err)
@@ -195,10 +231,12 @@ func TestCostLimitNeedsReportedCosts(t *testing.T) {
 func TestInvalidConcurrencyAndLimits(t *testing.T) {
 	for _, line := range []string{"concurrency: 0", "concurrency: -1", "limits: {rate: -1}", "limits: {errors: -1}", "limits: {duration: -1s}", "before: [[]]", "after: [[]]", "exclude: ['[']"} {
 		t.Run(line, func(t *testing.T) {
-			dir := t.TempDir()
-			write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
+			files := fstest.MapFS{
+				"campaign.yaml": file("run: {command: [cat]}\nscenarios: [case.yaml]\n" + line),
+				"case.yaml":     file("input: hi\nexpect: {equals: hi}"),
+			}
 
-			_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [case.yaml]\n"+line))
+			_, err := LoadFS(files, "campaign.yaml")
 
 			require.Error(t, err)
 		})

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -24,6 +25,8 @@ type Scenario struct {
 	Args    []string     `yaml:"args"`
 	Fixture Fixture      `yaml:"fixture"`
 	Expect  Expectations `yaml:"expect"`
+
+	fixtureFS fs.FS // nil for an empty workspace.
 }
 
 // Expectations describe a successful attempt.
@@ -40,9 +43,9 @@ type Expectations struct {
 
 // loadScenario reads one scenario before campaign filtering and validation.
 // The name defaults to the file name. Paths are relative to the file.
-func loadScenario(path string) (Scenario, error) {
+func (open openDir) loadScenario(path string) (Scenario, error) {
 	var s Scenario
-	if err := readYAML(path, &s); err != nil {
+	if err := open.readYAML(path, &s); err != nil {
 		return Scenario{}, err
 	}
 	dir := filepath.Dir(path)
@@ -64,10 +67,7 @@ func (s Scenario) validate(runner agent.Config, hasJudge bool) error {
 	if err := s.Expect.validate(hasJudge); err != nil {
 		return fmt.Errorf("expect: %w", err)
 	}
-	if err := s.validateArgs(runner); err != nil {
-		return err
-	}
-	return s.Fixture.validate()
+	return s.validateArgs(runner)
 }
 
 func (s Scenario) validateArgs(runner agent.Config) error {

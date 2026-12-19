@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,22 +40,22 @@ scenarios: [cases/greet.yaml]
 }
 
 func TestFixtureIsCopiedForEachAttempt(t *testing.T) {
-	dir := t.TempDir()
-	fixture := filepath.Join(dir, "files")
-	require.NoError(t, os.Mkdir(fixture, 0o700))
-	original := write(t, fixture, "original", "hello")
-	write(t, dir, "case.yaml", "input: hi\nfixture: files\nexpect: {equals: hello}")
-	c, err := Load(write(t, dir, "campaign.yaml", `scenarios: [case.yaml]
+	files := fstest.MapFS{
+		"campaign.yaml": file(`scenarios: [cases/case.yaml]
 repeat: 2
 run:
-  command: [sh, -c, 'cat original && rm original']`))
+  command: [sh, -c, 'cat original && rm original']`),
+		"cases/case.yaml": file("input: hi\nfixture: ../files\nexpect: {equals: hello}"),
+		"files/original":  file("hello"),
+	}
+	c, err := LoadFS(files, "campaign.yaml")
 	require.NoError(t, err)
 
 	// The agent deletes the file. The next attempt and the fixture still have it.
 	report := c.Run(t.Context(), nil)
 
 	assert.Equal(t, 2, report.Summary.Passed, "%+v", report.Results)
-	assert.FileExists(t, original)
+	assert.Equal(t, []byte("hello"), files["files/original"].Data)
 }
 
 func TestFailedFixtureCopySkipsSetupAndTeardown(t *testing.T) {

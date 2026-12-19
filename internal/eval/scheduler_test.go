@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -256,11 +257,11 @@ judge:
 // judged loads a campaign whose scenarios all have one criterion.
 func judged(t *testing.T, config string, names ...string) *Campaign {
 	t.Helper()
-	dir := t.TempDir()
+	files := fstest.MapFS{"campaign.yaml": file("scenarios: [scenario-*.yaml]\n" + config)}
 	for _, name := range names {
-		write(t, dir, "scenario-"+name+".yaml", "name: "+name+"\ninput: hi\nexpect: {criteria: [polite]}")
+		files["scenario-"+name+".yaml"] = file("name: " + name + "\ninput: hi\nexpect: {criteria: [polite]}")
 	}
-	c, err := Load(write(t, dir, "campaign.yaml", "scenarios: [scenario-*.yaml]\n"+config))
+	c, err := LoadFS(files, "campaign.yaml")
 	require.NoError(t, err)
 	return c
 }

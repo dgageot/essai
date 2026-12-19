@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -92,20 +93,43 @@ type Overrides struct {
 }
 
 func LoadWithOverrides(path string, o Overrides) (*Campaign, error) {
-	c := Campaign{Concurrency: 1}
-	if err := readYAML(path, &c); err != nil {
-		return nil, fmt.Errorf("campaign %s: %w", path, err)
-	}
-	dir, err := filepath.Abs(filepath.Dir(path))
+	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	c.Path = resolvePath(dir, filepath.Base(path))
+	results, err := filepath.Abs(DefaultResults)
+	if err != nil {
+		return nil, err
+	}
+	return load(func(dir string) (fs.FS, error) { return os.DirFS(dir), nil }, abs, results, o)
+}
+
+// LoadFS reads a campaign, its scenarios and fixtures from fsys, using its
+// root as the working directory. Only fixtures are copied to the host. Use
+// Load for commands that access {config_dir} or for persistent runs.
+func LoadFS(fsys fs.FS, name string) (*Campaign, error) {
+	path, err := filepath.Localize(name)
+	if err != nil {
+		return nil, err
+	}
+	return load(func(dir string) (fs.FS, error) {
+		return fs.Sub(fsys, filepath.ToSlash(dir))
+	}, path, DefaultResults, Overrides{})
+}
+
+// Open directories rather than rooting all inputs at the campaign: selectors
+// and fixtures can refer to sibling directories or absolute paths on disk.
+type openDir func(dir string) (fs.FS, error)
+
+func load(open openDir, path, results string, o Overrides) (*Campaign, error) {
+	c := Campaign{Concurrency: 1}
+	if err := open.readYAML(path, &c); err != nil {
+		return nil, fmt.Errorf("campaign %s: %w", path, err)
+	}
+	dir := filepath.Dir(path)
+	c.Path = path
 	if c.Results == "" {
-		c.Results, err = filepath.Abs(DefaultResults)
-		if err != nil {
-			return nil, err
-		}
+		c.Results = results
 	} else {
 		c.Results = resolvePath(dir, c.Results)
 	}
@@ -114,7 +138,7 @@ func LoadWithOverrides(path string, o Overrides) (*Campaign, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	if err := c.loadScenarios(dir); err != nil {
+	if err := c.loadScenarios(open, dir); err != nil {
 		return nil, err
 	}
 	// Validate the entire YAML campaign before applying CLI filters.
@@ -301,21 +325,21 @@ func validateSteps(phase string, steps [][]string) error {
 
 // loadScenarios keeps the order of the selectors and loads each file once,
 // even when several selectors match it.
-func (c *Campaign) loadScenarios(dir string) error {
+func (c *Campaign) loadScenarios(open openDir, dir string) error {
 	loaded := map[string]bool{}  // By file.
 	files := map[string]string{} // By scenario name.
 	for _, selector := range c.Selectors {
-		matches, err := scenarioFiles(dir, selector)
+		matches, err := open.scenarioFiles(dir, selector)
 		if err != nil {
 			return err
 		}
 		for _, path := range matches {
-			if loaded[path] || c.excluded(dir, path) {
+			if loaded[path] || c.excluded(open, dir, path) {
 				continue
 			}
 			loaded[path] = true
 
-			s, err := loadScenario(path)
+			s, err := open.loadScenario(path)
 			if err != nil {
 				return fmt.Errorf("scenario %s: %w", path, err)
 			}
@@ -326,6 +350,10 @@ func (c *Campaign) loadScenarios(dir string) error {
 				return fmt.Errorf("scenario %s: %w", path, err)
 			}
 			if s.Fixture != "" {
+				s.fixtureFS, err = open.fixture(s.Fixture)
+				if err != nil {
+					return fmt.Errorf("scenario %s: %w", path, err)
+				}
 				rel, err := filepath.Rel(string(s.Fixture), c.Results)
 				if err == nil && filepath.IsLocal(rel) {
 					return fmt.Errorf("results directory cannot be inside fixture %s", s.Fixture)
@@ -343,12 +371,16 @@ func (c *Campaign) loadScenarios(dir string) error {
 }
 
 // scenarioFiles returns the files that a selector matches.
-func scenarioFiles(dir, selector string) ([]string, error) {
+func (open openDir) scenarioFiles(dir, selector string) ([]string, error) {
 	if strings.TrimSpace(selector) == "" {
 		return nil, errors.New("empty scenario selector")
 	}
 	root, pattern := splitPattern(dir, selector)
-	matches, err := doublestar.Glob(os.DirFS(root), pattern, doublestar.WithFilesOnly(), doublestar.WithNoFollow())
+	fsys, err := open(root)
+	if err != nil {
+		return nil, fmt.Errorf("scenario pattern %q: %w", selector, err)
+	}
+	matches, err := doublestar.Glob(fsys, pattern, doublestar.WithFilesOnly(), doublestar.WithNoFollow())
 	if err != nil {
 		return nil, fmt.Errorf("scenario pattern %q: %w", selector, err)
 	}
@@ -362,11 +394,13 @@ func scenarioFiles(dir, selector string) ([]string, error) {
 	return matches, nil
 }
 
-func (c *Campaign) excluded(dir, path string) bool {
+func (c *Campaign) excluded(open openDir, dir, path string) bool {
 	// A recursive selector must not pick up campaign.yaml from prior runs.
 	if filepath.Base(path) == "campaign.yaml" && filepath.Dir(filepath.Dir(path)) == c.Results {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(path), "metadata.json")); err == nil {
-			return true
+		if dirFS, err := open(filepath.Dir(path)); err == nil {
+			if _, err := fs.Stat(dirFS, "metadata.json"); err == nil {
+				return true
+			}
 		}
 	}
 	for _, exclusion := range c.Exclude {

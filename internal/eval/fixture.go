@@ -2,6 +2,7 @@ package eval
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 )
 
@@ -12,8 +13,7 @@ import (
 // its own copy, so that an agent can change the files freely.
 type Fixture string
 
-// resolve makes a relative fixture absolute. Relative paths start in dir,
-// the directory of the scenario file.
+// resolve interprets a relative fixture path from the scenario directory.
 func (f Fixture) resolve(dir string) Fixture {
 	if f == "" {
 		return ""
@@ -21,27 +21,27 @@ func (f Fixture) resolve(dir string) Fixture {
 	return Fixture(resolvePath(dir, string(f)))
 }
 
-// validate checks that the fixture exists and is a directory.
-func (f Fixture) validate() error {
-	if f == "" {
-		return nil
-	}
-	info, err := os.Stat(string(f))
+// fixture checks the directory now, but reads its files on each attempt.
+func (open openDir) fixture(f Fixture) (fs.FS, error) {
+	files, err := open(string(f))
 	if err != nil {
-		return fmt.Errorf("fixture: %w", err)
+		return nil, fmt.Errorf("fixture %s: %w", f, err)
+	}
+	info, err := fs.Stat(files, ".")
+	if err != nil {
+		return nil, fmt.Errorf("fixture %s: %w", f, err)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("%s: fixture must be a directory", f)
+		return nil, fmt.Errorf("%s: fixture must be a directory", f)
 	}
-	return nil
+	return files, nil
 }
 
-// copyTo copies the files of the fixture into dir.
-func (f Fixture) copyTo(dir string) error {
-	if f == "" {
+func (s Scenario) copyFixture(dir string) error {
+	if s.fixtureFS == nil {
 		return nil
 	}
-	if err := os.CopyFS(dir, os.DirFS(string(f))); err != nil {
+	if err := os.CopyFS(dir, s.fixtureFS); err != nil {
 		return fmt.Errorf("copy fixture: %w", err)
 	}
 	return nil
