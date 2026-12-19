@@ -4,17 +4,22 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-
-	"essai/internal/eval"
 )
 
 // History orders runs by start time, not the random suffix of their IDs.
 // Reading metadata doesn't require access to the campaign or its commands.
 func History(root string) ([]Entry, error) {
-	runs, err := entries(root)
+	return HistoryFS(os.DirFS(root))
+}
+
+// HistoryFS lists runs in the immediate subdirectories of fsys.
+func HistoryFS(fsys fs.FS) ([]Entry, error) {
+	runs, err := entries(fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +30,7 @@ func History(root string) ([]Entry, error) {
 		}
 
 		var counts Counts
-		if err := readJSON(filepath.Join(root, run.ID), "summary.json", &counts); err != nil {
+		if err := readJSON(fsys, path.Join(run.ID, "summary.json"), &counts); err != nil {
 			return nil, err
 		}
 
@@ -35,9 +40,9 @@ func History(root string) ([]Entry, error) {
 	return runs, nil
 }
 
-func entries(root string) ([]Entry, error) {
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, os.ErrNotExist) {
+func entries(fsys fs.FS) ([]Entry, error) {
+	entries, err := fs.ReadDir(fsys, ".")
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 
@@ -53,8 +58,8 @@ func entries(root string) ([]Entry, error) {
 		}
 
 		var m Entry
-		if err := readJSON(filepath.Join(root, entry.Name()), "metadata.json", &m); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+		if err := readJSON(fsys, path.Join(entry.Name(), "metadata.json"), &m); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 
@@ -77,8 +82,10 @@ func entries(root string) ([]Entry, error) {
 
 // Resolve accepts a run directory, a run ID, or latest in the given history.
 func Resolve(root, ref string) (string, error) {
+	fsys := os.DirFS(root)
+
 	if ref == "latest" {
-		runs, err := entries(root)
+		runs, err := entries(fsys)
 		if err != nil {
 			return "", err
 		}
@@ -91,18 +98,10 @@ func Resolve(root, ref string) (string, error) {
 	}
 
 	if filepath.Base(ref) == ref {
-		if _, err := os.Stat(filepath.Join(root, ref)); err == nil {
+		if _, err := fs.Stat(fsys, ref); err == nil {
 			return filepath.Join(root, ref), nil
 		}
 	}
 
 	return ref, nil
-}
-
-func (s *Store) Metadata() Metadata { return s.meta }
-
-func (s *Store) Summary() (eval.Summary, error) {
-	var summary eval.Summary
-	err := readJSON(s.Dir, "summary.json", &summary)
-	return summary, err
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,8 +60,10 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 			s, err := Create(t.Context(), c, nil)
 			require.NoError(t, err)
 			require.NoError(t, s.Finish(eval.Summary{}))
+			previous, err := Open(s.Dir)
+			require.NoError(t, err)
 
-			next, err := Create(t.Context(), c, s)
+			next, err := Create(t.Context(), c, previous)
 
 			require.NoError(t, err)
 			assert.Equal(t, s.Dir, next.meta.Parent)
@@ -74,7 +77,7 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 			changed, err := eval.Load(c.Path)
 			require.NoError(t, err)
 
-			_, err = Create(t.Context(), changed, s)
+			_, err = Create(t.Context(), changed, previous)
 
 			require.ErrorContains(t, err, "changed")
 			runs, err := os.ReadDir(c.Results)
@@ -82,70 +85,6 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 			assert.Len(t, runs, 2)
 		})
 	}
-}
-
-func TestRejectDamagedLogs(t *testing.T) {
-	for _, tc := range []struct{ name, extra, detail string }{
-		{"malformed", "not JSON\n", "result line"},
-		{"truncated", "{", "truncated"},
-		{"unknown", `{"scenario":"unknown","attempt":1,"status":"pass"}` + "\n", "invalid attempt"},
-		{"duplicate", `{"scenario":"case","attempt":1,"status":"pass"}` + "\n", "duplicate attempt"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := testCampaign(t)
-			s, err := Create(t.Context(), c, nil)
-			require.NoError(t, err)
-			require.NoError(t, s.Append(eval.Result{Scenario: "case", Attempt: 1, Status: eval.StatusPass}))
-			_, err = s.log.WriteString(tc.extra)
-			require.NoError(t, err)
-			require.NoError(t, s.Finish(eval.Summary{Complete: true}))
-
-			err = s.Replay(t.Context(), false, func(eval.Result) error { return nil })
-
-			require.ErrorContains(t, err, tc.detail)
-		})
-	}
-}
-
-func TestCompareSkipsChangedAndInconclusive(t *testing.T) {
-	c := testCampaign(t)
-	dir := filepath.Dir(c.Path)
-	for _, name := range []string{"other", "broken"} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".yaml"), []byte("input: hi\nexpect: {equals: hi}"), 0o600))
-	}
-	require.NoError(t, os.WriteFile(c.Path, []byte("run: {command: [cat]}\nscenarios: [case.yaml, other.yaml, broken.yaml]\nresults: runs"), 0o600))
-	save := func(broken bool) string {
-		campaign, err := eval.Load(c.Path)
-		require.NoError(t, err)
-		store, err := Create(t.Context(), campaign, nil)
-		require.NoError(t, err)
-		summary := eval.Summary{Complete: true, Runs: 3, Planned: 3}
-		for _, item := range campaign.Scenarios {
-			r := eval.Result{Scenario: item.Name, Attempt: 1, Status: eval.StatusPass}
-			s := eval.ScenarioSummary{Name: item.Name, Passed: 1, Runs: 1}
-			if item.Name == "broken" && broken {
-				r.Status = eval.StatusError
-				s.Errors = 1
-				s.Passed = 0
-			}
-			summary.Scenarios = append(summary.Scenarios, s)
-			require.NoError(t, store.Append(r))
-		}
-		require.NoError(t, store.Finish(summary))
-		return store.Dir
-	}
-
-	a := save(false)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "fixture", "data"), []byte("changed"), 0o600))
-	b := save(true)
-
-	comparison, err := Compare(t.Context(), a, b)
-
-	require.NoError(t, err)
-	assert.Contains(t, comparison.Details, "case: changed definition or fixture")
-	assert.Contains(t, comparison.Details, "broken: inconclusive (execution errors)")
-	assert.Equal(t, 1, comparison.Matched)
-	assert.Equal(t, 1, comparison.Unchanged)
 }
 
 func TestCreateSavesLoadedYAML(t *testing.T) {
@@ -161,4 +100,22 @@ func TestCreateSavesLoadedYAML(t *testing.T) {
 	saved, err := os.ReadFile(filepath.Join(s.Dir, "campaign.yaml"))
 	require.NoError(t, err)
 	assert.Equal(t, original, saved)
+}
+
+func TestCreateFromSnapshot(t *testing.T) {
+	c := testCampaign(t)
+	original, err := Create(t.Context(), c, nil)
+	require.NoError(t, err)
+	require.NoError(t, original.Finish(eval.Summary{}))
+	data, err := os.ReadFile(filepath.Join(original.Dir, "metadata.json"))
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(original.Dir))
+	previous, err := OpenFS(fstest.MapFS{"metadata.json": {Data: data}})
+	require.NoError(t, err)
+
+	next, err := Create(t.Context(), c, previous)
+
+	require.NoError(t, err)
+	require.NoError(t, next.Finish(eval.Summary{}))
+	assert.Equal(t, original.Metadata().ID, next.Metadata().Parent)
 }

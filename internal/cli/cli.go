@@ -94,7 +94,7 @@ func plan(out io.Writer, c *eval.Campaign, list bool) error {
 	return p.err
 }
 
-func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campaign, previous *results.Store, retry bool) (err error) {
+func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campaign, previous *results.Reader, retry bool) (err error) {
 	var ordered *orderedReport
 	if c.Output == eval.OutputJSON {
 		ordered, err = newOrderedReport()
@@ -169,7 +169,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 	case eval.OutputJSON:
 		err = errors.Join(err, ordered.write(out, s))
 	case eval.OutputJUnit:
-		err = errors.Join(err, junit(context.WithoutCancel(ctx), out, store, s))
+		err = errors.Join(err, junit(context.WithoutCancel(ctx), out, &store.Reader, s))
 	case eval.OutputMarkdown:
 		err = errors.Join(err, markdown(out, store.Metadata().ID, s))
 	case eval.OutputText:

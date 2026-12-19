@@ -19,7 +19,7 @@ type metrics struct {
 	costKnown                             int
 }
 
-func (s *Store) metrics(ctx context.Context, matched map[string]bool) (metrics, error) {
+func (s *Reader) metrics(ctx context.Context, matched map[string]bool) (metrics, error) {
 	var m metrics
 
 	err := s.Replay(ctx, false, func(r eval.Result) error {
@@ -56,9 +56,9 @@ func (m metrics) median() int64 {
 	return (m.durations[n/2] + m.durations[(n-1)/2]) / 2
 }
 
-func (s *Store) counts() (map[string]int, error) {
+func (s *Reader) counts() (map[string]int, error) {
 	if s.meta.Status != "completed" {
-		return nil, fmt.Errorf("incomplete run %s: resume it before comparing", s.Dir)
+		return nil, fmt.Errorf("incomplete run %s: resume it before comparing", s.reference())
 	}
 
 	summary, err := s.Summary()
@@ -100,6 +100,11 @@ func Compare(ctx context.Context, left, right string) (*Comparison, error) {
 		return nil, err
 	}
 
+	return CompareReaders(ctx, a, b)
+}
+
+// CompareReaders compares two saved runs without reopening them on disk.
+func CompareReaders(ctx context.Context, a, b *Reader) (*Comparison, error) {
 	if a.meta.Repeat != b.meta.Repeat {
 		return nil, errors.New("cannot compare different repeat counts")
 	}

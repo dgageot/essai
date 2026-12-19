@@ -46,8 +46,8 @@ func history(out io.Writer, root string) error {
 	return p.err
 }
 
-func inspect(ctx context.Context, out io.Writer, store *results.Store, o options) error {
-	m := store.Metadata()
+func inspect(ctx context.Context, out io.Writer, run *results.Reader, o options) error {
+	m := run.Metadata()
 
 	for _, name := range o.plan.Cases {
 		if m.Scenarios[name] == "" {
@@ -58,7 +58,7 @@ func inspect(ctx context.Context, out io.Writer, store *results.Store, o options
 	p := textPrinter(out)
 	p.printf("Run: %s (%s)\nCampaign: %s\nStarted: %s, repeat %d, concurrency %d\n", m.ID, m.Status, m.Campaign, m.Started.Format(time.RFC3339), m.Repeat, m.Concurrency)
 
-	s, err := store.Summary()
+	s, err := run.Summary()
 	switch {
 	case err == nil:
 		// Keep the run totals, but don't list unrelated cases in a filtered view.
@@ -83,7 +83,7 @@ func inspect(ctx context.Context, out io.Writer, store *results.Store, o options
 		return p.err
 	}
 
-	return store.Visit(ctx, func(r eval.Result) error {
+	return run.Visit(ctx, func(r eval.Result) error {
 		if (o.failed && r.Status == eval.StatusPass) || (len(o.plan.Cases) > 0 && !slices.Contains(o.plan.Cases, r.Scenario)) {
 			return nil
 		}

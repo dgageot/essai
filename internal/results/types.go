@@ -1,6 +1,7 @@
 package results
 
 import (
+	"io/fs"
 	"os"
 	"time"
 
@@ -9,10 +10,17 @@ import (
 	"essai/internal/eval"
 )
 
-// Store provides access to a single run directory and its attempt log.
-type Store struct {
-	Dir  string
+// Reader reads a single saved run without accessing the original campaign.
+type Reader struct {
+	Dir  string // Host directory for disk runs; empty for OpenFS.
+	fsys fs.FS
 	meta Metadata
+}
+
+// Store writes a new run on disk. Its Reader can also read the finished log.
+type Store struct {
+	Reader
+
 	log  *os.File
 	lock *flock.Flock
 }

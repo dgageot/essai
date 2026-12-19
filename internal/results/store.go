@@ -2,12 +2,9 @@
 package results
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -23,7 +20,7 @@ const version = 1
 
 // Create verifies recovery against the same fingerprints it will save.
 // Reject changed inputs before creating any directory or replaying attempts.
-func Create(ctx context.Context, c *eval.Campaign, previous *Store) (*Store, error) {
+func Create(ctx context.Context, c *eval.Campaign, previous *Reader) (*Store, error) {
 	fingerprint, scenarios, err := fingerprints(ctx, c)
 	if err != nil {
 		return nil, err
@@ -36,7 +33,7 @@ func Create(ctx context.Context, c *eval.Campaign, previous *Store) (*Store, err
 			return nil, errors.New("campaign, scenarios or fixtures changed since the original run")
 		}
 
-		parent = previous.Dir
+		parent = previous.reference()
 	}
 
 	if err := os.MkdirAll(c.Results, 0o700); err != nil {
@@ -66,7 +63,7 @@ func Create(ctx context.Context, c *eval.Campaign, previous *Store) (*Store, err
 		}
 	}
 
-	s := &Store{Dir: dir, meta: meta, lock: flock.New(filepath.Join(dir, ".lock"))}
+	s := &Store{Dir: dir, fsys: os.DirFS(dir), meta: meta, lock: flock.New(filepath.Join(dir, ".lock"))}
 	if err := s.init(c.Source()); err != nil {
 		return nil, errors.Join(err, s.close(), os.RemoveAll(dir))
 	}
@@ -133,122 +130,4 @@ func writeJSON(dir, name string, v any) error {
 	}
 
 	return os.Rename(path+".tmp", path)
-}
-
-func readJSON(dir, name string, dst any) error {
-	data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // G304: user-selected results.
-	if err != nil {
-		return err
-	}
-
-	return json.Unmarshal(data, dst)
-}
-
-// Open refuses a live run but permits recovery after a crash releases its lock.
-// No writer ever changes an existing run directory.
-func Open(dir string) (*Store, error) {
-	s := &Store{Dir: dir}
-	if err := readJSON(dir, "metadata.json", &s.meta); err != nil {
-		return nil, err
-	}
-
-	if s.meta.Version != version {
-		return nil, fmt.Errorf("unsupported results version %d", s.meta.Version)
-	}
-
-	if len(s.meta.Scenarios) == 0 || s.meta.Repeat < 1 || s.meta.Planned != s.meta.Repeat*len(s.meta.Scenarios) {
-		return nil, errors.New("invalid saved campaign plan")
-	}
-
-	if s.meta.Status == "running" {
-		lock := flock.New(filepath.Join(dir, ".lock"))
-		ok, err := lock.TryLock()
-		if err != nil {
-			return nil, err
-		}
-
-		if !ok {
-			return nil, errors.New("campaign is still running")
-		}
-
-		if err := lock.Close(); err != nil {
-			return nil, err
-		}
-
-		if err := readJSON(dir, "metadata.json", &s.meta); err != nil {
-			return nil, err
-		}
-	}
-
-	return s, nil
-}
-
-// Replay visits the saved attempts that a new run keeps. Resume keeps every
-// finished attempt. Retry also drops the attempts that could not run, so that
-// they run again. It keeps failed expectations: running those again would keep
-// the better of two tries and inflate the scores.
-// The caller copies the attempts into a new run; the original log stays as it is.
-func (s *Store) Replay(ctx context.Context, retry bool, visit func(eval.Result) error) error {
-	return s.Visit(ctx, func(r eval.Result) error {
-		if r.Interrupted || (retry && r.Status == eval.StatusError) {
-			return nil
-		}
-
-		return visit(r)
-	})
-}
-
-// Visit streams all saved attempts, including interrupted attempts.
-func (s *Store) Visit(ctx context.Context, visit func(eval.Result) error) error {
-	f, err := os.Open(filepath.Join(s.Dir, "results.jsonl"))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	reader := bufio.NewReader(f)
-	seen := make(map[eval.Key]bool)
-
-	for n := 1; ; n++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
-		line, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) {
-			// A hard crash may leave a partial final write, never an interior one.
-			if len(line) > 0 && s.meta.Status != "running" {
-				return fmt.Errorf("truncated result at line %d", n)
-			}
-
-			if s.meta.Status == "completed" && len(seen) != s.meta.Planned {
-				return errors.New("incomplete results log")
-			}
-
-			return nil
-		}
-
-		if err != nil {
-			return err
-		}
-
-		var r eval.Result
-		if err := json.Unmarshal(line, &r); err != nil {
-			return fmt.Errorf("result line %d: %w", n, err)
-		}
-
-		if s.meta.Scenarios[r.Scenario] == "" || r.Attempt < 1 || r.Attempt > s.meta.Repeat || (r.Status != eval.StatusPass && r.Status != eval.StatusFail && r.Status != eval.StatusError) {
-			return fmt.Errorf("invalid attempt at line %d", n)
-		}
-
-		if seen[r.Key()] {
-			return fmt.Errorf("duplicate attempt at line %d", n)
-		}
-
-		seen[r.Key()] = true
-
-		if err := visit(r); err != nil {
-			return err
-		}
-	}
 }

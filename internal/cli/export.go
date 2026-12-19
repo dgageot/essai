@@ -23,8 +23,8 @@ type testCase struct {
 
 // junit streams the finished log, so suite counts are known without retaining
 // all responses in memory. A campaign stop is a separate infrastructure error.
-func junit(ctx context.Context, out io.Writer, store *results.Store, s eval.Summary) error {
-	name := store.Metadata().ID
+func junit(ctx context.Context, out io.Writer, run *results.Reader, s eval.Summary) error {
+	name := run.Metadata().ID
 	tests, executionErrors := s.Runs, s.Errors
 
 	if !s.Complete {
@@ -50,7 +50,7 @@ func junit(ctx context.Context, out io.Writer, store *results.Store, s eval.Summ
 		return err
 	}
 
-	err := store.Visit(ctx, func(r eval.Result) error {
+	err := run.Visit(ctx, func(r eval.Result) error {
 		tc := testCase{Name: fmt.Sprintf("%s #%d", r.Scenario, r.Attempt), Class: "essai", Time: seconds(r.DurationMS)}
 
 		if r.Status != eval.StatusPass {
