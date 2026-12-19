@@ -1,0 +1,63 @@
+package results
+
+import (
+	"os"
+	"time"
+
+	"github.com/gofrs/flock"
+
+	"essai/internal/eval"
+)
+
+// Store provides access to a single run directory and its attempt log.
+type Store struct {
+	Dir  string
+	meta Metadata
+	log  *os.File
+	lock *flock.Flock
+}
+
+// Metadata records the plan, inputs and execution state of a saved run.
+type Metadata struct {
+	Version      int               `json:"version"`
+	Overrides    eval.Overrides    `json:"overrides,omitzero"`
+	ID           string            `json:"id"`
+	Parent       string            `json:"parent,omitempty"`
+	Campaign     string            `json:"campaign"`
+	Fingerprint  string            `json:"fingerprint"`
+	Scenarios    map[string]string `json:"scenarios"`
+	Started      time.Time         `json:"started_at"`
+	Finished     *time.Time        `json:"finished_at,omitempty"`
+	Planned      int               `json:"planned_attempts"`
+	Repeat       int               `json:"repeat"`
+	Concurrency  int               `json:"concurrency"`
+	Status       string            `json:"status"`
+	EssaiVersion string            `json:"essai_version,omitempty"`
+	Revision     string            `json:"revision,omitempty"`
+}
+
+// Entry keeps history independent of the size of individual evidence logs.
+type Entry struct {
+	ID       string    `json:"id"`
+	Started  time.Time `json:"started_at"`
+	Campaign string    `json:"campaign"`
+	Status   string    `json:"status"`
+	Counts   *Counts   `json:"-"`
+}
+
+// Counts holds the outcome totals shown in the run history.
+type Counts struct {
+	Passed int `json:"passed"`
+	Failed int `json:"failed"`
+	Errors int `json:"errors"`
+}
+
+// Comparison covers only matched scenarios, but records why others were skipped.
+type Comparison struct {
+	Baseline, Candidate                     string
+	Matched, Improved, Regressed, Unchanged int
+	Details                                 []string
+	Metrics                                 [][4]string
+	Delta                                   float64 // Candidate minus baseline pass rate, as a fraction.
+	PValue                                  float64
+}

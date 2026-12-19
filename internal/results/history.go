@@ -7,25 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"essai/internal/eval"
 )
-
-// Entry keeps history independent of the size of individual evidence logs.
-type Entry struct {
-	ID       string    `json:"id"`
-	Started  time.Time `json:"started_at"`
-	Campaign string    `json:"campaign"`
-	Status   string    `json:"status"`
-	Counts   *Counts   `json:"-"`
-}
-
-type Counts struct {
-	Passed int `json:"passed"`
-	Failed int `json:"failed"`
-	Errors int `json:"errors"`
-}
 
 // History orders runs by start time, not the random suffix of their IDs.
 // Reading metadata doesn't require access to the campaign or its commands.

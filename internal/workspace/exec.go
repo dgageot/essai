@@ -19,10 +19,6 @@ const (
 	killDelay = 2 * time.Second
 )
 
-// Exec runs a command with stdin as its standard input and returns its standard output.
-// Optional KEY=value entries override inherited variables for this process only.
-type Exec func(ctx context.Context, command []string, stdin string, env ...string) (string, error)
-
 // ValidateCommand checks that a command names an executable and that the
 // operating system can pass its arguments.
 func ValidateCommand(command []string) error {

@@ -17,17 +17,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 
-	"essai/internal/agent"
 	"essai/internal/workspace"
-)
-
-// Report formats.
-const (
-	OutputText     = "text"
-	OutputJSON     = "json"
-	OutputJSONL    = "jsonl"
-	OutputJUnit    = "junit"
-	OutputMarkdown = "markdown"
 )
 
 // DefaultResults is relative to the working directory, not to a YAML file.
@@ -35,61 +25,10 @@ const DefaultResults = ".essai/results"
 
 const defaultTimeout = 5 * time.Minute
 
-// Campaign is one way to run a set of scenarios: which scenarios, with which
-// commands, and how to judge the answers. Scenarios never say how they run.
-type Campaign struct {
-	Path        string     `yaml:"-"`
-	Overrides   Overrides  `yaml:"-"`
-	Concurrency int        `yaml:"concurrency"`
-	Before      [][]string `yaml:"before"`
-	After       [][]string `yaml:"after"`
-	Results     string     `yaml:"results"`
-	Limits      Limits     `yaml:"limits"`
-	Exclude     []string   `yaml:"exclude"`
-	Tags        struct {
-		Include []string `yaml:"include"`
-		Exclude []string `yaml:"exclude"`
-	} `yaml:"tags"`
-	Setup       [][]string    `yaml:"setup"`
-	Runner      agent.Config  `yaml:"run"`
-	Teardown    [][]string    `yaml:"teardown"`
-	CheckPrefix []string      `yaml:"check_prefix"`
-	Judge       *agent.Config `yaml:"judge"`
-	Timeout     time.Duration `yaml:"timeout"`
-	Repeat      int           `yaml:"repeat"`
-	Output      string        `yaml:"output"`
-
-	// Selectors are scenario files or glob patterns, relative to the campaign.
-	Selectors []string `yaml:"scenarios"`
-	// Scenarios are the selected scenarios, in the order of the selectors.
-	Scenarios []Scenario `yaml:"-"`
-}
-
-// Limits stop new work. Duration also cancels active commands.
-// Cost adds up what the agent and the judge report, so both must report it.
-type Limits struct {
-	Duration time.Duration `yaml:"duration"`
-	Cost     float64       `yaml:"cost"`
-	Errors   int           `yaml:"errors"`
-	Rate     float64       `yaml:"rate"`
-}
-
 // Load reads a campaign and the scenarios that it selects.
 // It validates everything, so that a campaign fails before it runs any command.
 func Load(path string) (*Campaign, error) {
 	return LoadWithOverrides(path, Overrides{})
-}
-
-// Overrides records how a CLI invocation narrowed or changed the campaign.
-// Save it with the run so recovery can reconstruct exactly the same plan.
-type Overrides struct {
-	Tags        []string `json:"tags,omitempty"`
-	Case        string   `json:"case,omitempty"` // Older saved runs selected a single name.
-	Cases       []string `json:"cases,omitempty"`
-	JudgeRepeat int      `json:"judge_repeat,omitempty"`
-	Repeat      int      `json:"repeat,omitempty"`
-	Concurrency int      `json:"concurrency,omitempty"`
-	Output      string   `json:"output,omitempty"`
 }
 
 func LoadWithOverrides(path string, o Overrides) (*Campaign, error) {

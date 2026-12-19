@@ -6,13 +6,6 @@ import (
 	"os"
 )
 
-// Fixture is the directory of initial files of a scenario. It is empty when
-// the scenario starts in an empty workspace.
-//
-// A scenario names its fixture relative to its own file. Each attempt works on
-// its own copy, so that an agent can change the files freely.
-type Fixture string
-
 // resolve interprets a relative fixture path from the scenario directory.
 func (f Fixture) resolve(dir string) Fixture {
 	if f == "" {

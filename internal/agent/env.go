@@ -9,9 +9,6 @@ import (
 	"strings"
 )
 
-// environment holds the original YAML values, never the resolved credentials.
-type environment map[string]string
-
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func (e environment) validate() error {

@@ -88,16 +88,6 @@ func (s *Store) counts() (map[string]int, error) {
 	return counts, nil
 }
 
-// Comparison covers only matched scenarios, but records why others were skipped.
-type Comparison struct {
-	Baseline, Candidate                     string
-	Matched, Improved, Regressed, Unchanged int
-	Details                                 []string
-	Metrics                                 [][4]string
-	Delta                                   float64 // Candidate minus baseline pass rate, as a fraction.
-	PValue                                  float64
-}
-
 // Compare pairs only identical scenario definitions, fixtures and repeat counts.
 func Compare(ctx context.Context, left, right string) (*Comparison, error) {
 	a, err := Open(left)

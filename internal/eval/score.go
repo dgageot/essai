@@ -34,35 +34,6 @@ var (
 	errNoCost  = errors.New("agent did not report cost")
 )
 
-// Check is the verdict on one expectation.
-type Check struct {
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
-	Passed bool   `json:"passed"`
-	Reason string `json:"reason,omitempty"`
-	// F1 compares the expected and actual tool calls.
-	F1 *float64 `json:"f1,omitempty"`
-	// Error explains why the check could not run. It is not a failed expectation.
-	Error string `json:"error,omitempty"`
-	// Judgments contains every round, including the first, when repeated.
-	Judgments []Judgment `json:"judgments,omitempty"`
-}
-
-// Judgment is one independent grading of the same answer and criterion.
-type Judgment struct {
-	Passed bool   `json:"passed"`
-	Reason string `json:"reason,omitempty"`
-	Error  string `json:"error,omitempty"`
-}
-
-// Evidence is what the checks and the judge know about an attempt.
-type Evidence struct {
-	agent.Answer
-
-	Input string   `json:"input"`
-	Args  []string `json:"args,omitempty"`
-}
-
 // grader verifies the expectations of one attempt.
 type grader struct {
 	// exec runs check commands in the workspace of the attempt.

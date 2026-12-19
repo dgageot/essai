@@ -11,27 +11,6 @@ import (
 	"essai/internal/workspace"
 )
 
-// Event describes a phase transition, completion or refresh. Events are delivered serially. Only a done event carries a result.
-type Event struct {
-	Key
-
-	Phase  Phase
-	Time   time.Time
-	Result *Result
-}
-
-// Options lets streaming callers avoid retaining the full report. Replay supplies
-// previously completed logical attempts, excluding slots selected for retry.
-type Options struct {
-	// Exec overrides local execution for all commands, including hooks and
-	// judges. Concurrent attempts may call it simultaneously.
-	Exec    workspace.Exec
-	Replay  func(func(Result) error) error
-	OnEvent func(Event) error
-	Collect bool
-	Live    bool
-}
-
 // Run collects a report in scenario order; notifications arrive in completion order.
 func (c *Campaign) Run(ctx context.Context, onResult func(Result)) Report {
 	report, _ := c.Execute(ctx, Options{Collect: true, OnEvent: func(e Event) error {

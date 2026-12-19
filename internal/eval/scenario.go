@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io/fs"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -14,32 +13,6 @@ import (
 	"essai/internal/agent"
 	"essai/internal/workspace"
 )
-
-// Scenario is one task: what to ask, the files to start from, and what to
-// expect. It can run in any campaign.
-type Scenario struct {
-	Path    string       `yaml:"-"`
-	Tags    []string     `yaml:"tags"`
-	Name    string       `yaml:"name"`
-	Input   string       `yaml:"input"`
-	Args    []string     `yaml:"args"`
-	Fixture Fixture      `yaml:"fixture"`
-	Expect  Expectations `yaml:"expect"`
-
-	fixtureFS fs.FS // nil for an empty workspace.
-}
-
-// Expectations describe a successful attempt.
-type Expectations struct {
-	Equals      *string             `yaml:"equals"`
-	Contains    []string            `yaml:"contains"`
-	NotContains []string            `yaml:"not_contains"`
-	Regex       []string            `yaml:"regex"`
-	Tools       []string            `yaml:"tools"`
-	MaxCost     *float64            `yaml:"max_cost"`
-	Criteria    []string            `yaml:"criteria"`
-	Checks      map[string][]string `yaml:"checks"`
-}
 
 // loadScenario reads one scenario before campaign filtering and validation.
 // The name defaults to the file name. Paths are relative to the file.

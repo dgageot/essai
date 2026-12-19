@@ -12,60 +12,6 @@ import (
 
 const teardownTimeout = time.Minute
 
-type Status string
-
-const (
-	StatusPass  Status = "pass"
-	StatusFail  Status = "fail"
-	StatusError Status = "error"
-)
-
-// Key identifies one logical attempt, including across retries.
-type Key struct {
-	Scenario string `json:"scenario"`
-	Attempt  int    `json:"attempt"`
-}
-
-type Phase string
-
-const (
-	PhaseFixture   Phase = "fixture"
-	PhaseSetup     Phase = "setup"
-	PhaseRun       Phase = "run"
-	PhaseChecks    Phase = "checks"
-	PhaseJudgeWait Phase = "judge_wait"
-	PhaseJudge     Phase = "judge"
-	PhaseTeardown  Phase = "teardown"
-	PhaseDone      Phase = "done"
-)
-
-type Problem struct {
-	Phase   Phase  `json:"phase"`
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
-}
-
-// Result keeps the original error text as well as machine-readable failures.
-type Result struct {
-	Evidence
-
-	Scenario    string          `json:"scenario"`
-	Attempt     int             `json:"attempt"`
-	Started     time.Time       `json:"started_at"`
-	DurationMS  int64           `json:"duration_ms"`
-	Timings     map[Phase]int64 `json:"timings_ms"`
-	Checks      []Check         `json:"checks,omitempty"`
-	Status      Status          `json:"status"`
-	Error       string          `json:"error,omitempty"`
-	Problems    []Problem       `json:"problems,omitempty"`
-	Interrupted bool            `json:"interrupted,omitempty"`
-	JudgeCalls  int             `json:"judge_calls"`
-	JudgeUsage  agent.Usage     `json:"judge_usage"`
-
-	// unpriced is set when the agent or the judge answered without a cost.
-	unpriced bool
-}
-
 func (r *Result) Key() Key { return Key{r.Scenario, r.Attempt} }
 
 func (r *Result) problem(phase Phase, err error) {
@@ -83,11 +29,6 @@ func (r *Result) problem(phase Phase, err error) {
 	}
 
 	r.Problems = append(r.Problems, Problem{phase, kind, err.Error()})
-}
-
-type Report struct {
-	Results []Result `json:"results"`
-	Summary Summary  `json:"summary"`
 }
 
 type attempt struct {

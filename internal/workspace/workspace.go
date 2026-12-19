@@ -10,17 +10,6 @@ import (
 	"strings"
 )
 
-// Workspace is a temporary directory with a unique name.
-type Workspace struct {
-	// Dir is the path of the directory.
-	Dir string
-	// Exec runs commands in the directory.
-	Exec Exec
-
-	// vars replaces the {name} and {workspace} placeholders.
-	vars *strings.Replacer
-}
-
 // With calls fn with a fresh, empty directory.
 // A nil exec runs commands locally. The directory is removed when fn returns.
 func With(ctx context.Context, exec Exec, fn func(Workspace) error) (err error) {
