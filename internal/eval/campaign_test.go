@@ -27,6 +27,32 @@ func TestCampaignDefaults(t *testing.T) {
 	assert.Equal(t, OutputText, c.Output)
 }
 
+func TestCampaignPlan(t *testing.T) {
+	for _, tc := range []struct {
+		batch string
+		calls int
+	}{
+		{"false", 12},
+		{"true", 6},
+	} {
+		files := fstest.MapFS{
+			"campaign.yaml": file(`scenarios: [one.yaml, two.yaml]
+repeat: 3
+run: {command: [cat]}
+judge: {command: [judge], repeat: 2, batch: ` + tc.batch + `}`),
+			"one.yaml":   file("input: hi\nfixture: files\nexpect: {criteria: [clear, polite], checks: {lint: [lint], test: [test]}}"),
+			"two.yaml":   file("input: hi\nexpect: {equals: hi}"),
+			"files/data": file("hello"),
+		}
+		c, err := LoadFS(files, "campaign.yaml")
+		require.NoError(t, err)
+
+		plan := c.Plan()
+
+		assert.Equal(t, Plan{Attempts: 6, FixtureCopies: 3, CommandChecks: 6, JudgeCalls: tc.calls}, plan)
+	}
+}
+
 func TestScenarioPatterns(t *testing.T) {
 	files := fstest.MapFS{
 		"campaign.yaml": file(`run: {command: [cat]}

@@ -39,7 +39,7 @@ func history(out io.Writer, root string) error {
 			errs = strconv.Itoa(m.Counts.Errors)
 		}
 
-		rows = append(rows, []string{m.ID, m.Started.Format(time.RFC3339), filepath.Base(m.Campaign), m.Status, passed, failed, errs})
+		rows = append(rows, []string{m.ID, m.Started.Format(time.RFC3339), filepath.Base(m.Campaign), string(m.Status), passed, failed, errs})
 	}
 
 	p.table([]string{"RUN", "STARTED", "CAMPAIGN", "STATUS", "PASSED", "FAILED", "ERRORS"}, rows, 4, 5, 6)
@@ -73,7 +73,7 @@ func inspect(ctx context.Context, out io.Writer, run *results.Reader, o options)
 		if s.StopReason != "" {
 			p.printf("Stopped: %s\n", s.StopReason)
 		}
-	case m.Status == "running" && errors.Is(err, os.ErrNotExist):
+	case m.Status == results.StatusRunning && errors.Is(err, os.ErrNotExist):
 		p.printf("INCOMPLETE: no summary saved\n")
 	default:
 		return err

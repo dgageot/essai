@@ -42,6 +42,14 @@ type Campaign struct {
 	source []byte // Original YAML, saved verbatim with the run.
 }
 
+// Plan counts the work for all selected scenarios, before limits or replay.
+type Plan struct {
+	Attempts      int
+	FixtureCopies int
+	CommandChecks int
+	JudgeCalls    int
+}
+
 // Limits stop new work. Duration also cancels active commands.
 // Cost adds up what the agent and the judge report, so both must report it.
 type Limits struct {
@@ -265,10 +273,21 @@ type Summary struct {
 	PerMinute         float64           `json:"attempts_per_minute"`
 }
 
+// ScenarioStatus describes the combined outcome of a scenario's attempts.
+type ScenarioStatus string
+
+const (
+	ScenarioPassed       ScenarioStatus = "passed"
+	ScenarioFailed       ScenarioStatus = "failed"
+	ScenarioFlaky        ScenarioStatus = "flaky"
+	ScenarioInconclusive ScenarioStatus = "inconclusive"
+	ScenarioInterrupted  ScenarioStatus = "interrupted"
+)
+
 // ScenarioSummary groups repetitions without treating infrastructure errors as flakiness.
 type ScenarioSummary struct {
 	Name          string         `json:"name"`
-	Status        string         `json:"status"`
+	Status        ScenarioStatus `json:"status"`
 	Runs          int            `json:"runs"`
 	Passed        int            `json:"passed"`
 	Failed        int            `json:"failed"`

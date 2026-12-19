@@ -168,20 +168,20 @@ func (a *accumulator) finish(elapsed time.Duration, reason string) Summary {
 
 		switch {
 		case item.Interrupted > 0 || item.Runs < s.K:
-			item.Status = "interrupted"
+			item.Status = ScenarioInterrupted
 		case item.Errors > 0:
-			item.Status = "inconclusive"
+			item.Status = ScenarioInconclusive
 			s.Inconclusive++
 		case item.Passed == s.K:
-			item.Status = "passed"
+			item.Status = ScenarioPassed
 		case item.Passed == 0:
-			item.Status = "failed"
+			item.Status = ScenarioFailed
 		default:
-			item.Status = "flaky"
+			item.Status = ScenarioFlaky
 			s.Flaky++
 		}
 
-		if item.Passed > 0 && item.Status != "interrupted" {
+		if item.Passed > 0 && item.Status != ScenarioInterrupted {
 			s.PassAtK++
 		}
 

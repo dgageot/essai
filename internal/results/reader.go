@@ -27,7 +27,7 @@ func Open(dir string) (*Reader, error) {
 		return nil, fmt.Errorf("run %s: %w", dir, err)
 	}
 
-	if s.meta.Status != "running" {
+	if s.meta.Status != StatusRunning {
 		return s, nil
 	}
 
@@ -61,7 +61,7 @@ func OpenFS(fsys fs.FS) (*Reader, error) {
 		return nil, err
 	}
 
-	if s.meta.Status == "running" {
+	if s.meta.Status == StatusRunning {
 		return nil, errors.New("campaign marked as running: open its directory to check the lock")
 	}
 
@@ -102,6 +102,12 @@ func (s *Reader) reference() string { return cmp.Or(s.Dir, s.meta.ID) }
 
 func (s *Reader) Metadata() Metadata { return s.meta }
 
+// LoadCampaign reloads the original campaign with the saved CLI overrides.
+// The recorder checks the inputs for changes before reusing any results.
+func (s *Reader) LoadCampaign() (*eval.Campaign, error) {
+	return eval.LoadWithOverrides(s.meta.Campaign, s.meta.Overrides)
+}
+
 func (s *Reader) Summary() (eval.Summary, error) {
 	var summary eval.Summary
 	err := readJSON(s.fsys, "summary.json", &summary)
@@ -137,7 +143,7 @@ func (s *Reader) Visit(ctx context.Context, visit func(eval.Result) error) error
 // VisitOrderedJSON visits the original JSON records in scenario and attempt
 // order. Only offsets are retained, even when answers are large. The log must
 // support io.ReaderAt, as disk files and fstest.MapFS files do.
-func (s *Reader) VisitOrderedJSON(ctx context.Context, scenarios []eval.ScenarioSummary, visit func(*io.SectionReader) error) error {
+func (s *Run) VisitOrderedJSON(ctx context.Context, visit func(*io.SectionReader) error) error {
 	f, err := s.fsys.Open("results.jsonl")
 	if err != nil {
 		return err
@@ -166,7 +172,7 @@ func (s *Reader) VisitOrderedJSON(ctx context.Context, scenarios []eval.Scenario
 		return err
 	}
 
-	for _, scenario := range scenarios {
+	for _, scenario := range s.Summary.Scenarios {
 		parts := index[scenario.Name]
 		slices.SortFunc(parts, func(a, b span) int { return cmp.Compare(a.attempt, b.attempt) })
 
@@ -197,11 +203,11 @@ func (s *Reader) scan(ctx context.Context, f io.Reader, visit func(eval.Result, 
 		line, err := reader.ReadBytes('\n')
 		if errors.Is(err, io.EOF) {
 			// A hard crash may leave a partial final write, never an interior one.
-			if len(line) > 0 && s.meta.Status != "running" {
+			if len(line) > 0 && s.meta.Status != StatusRunning {
 				return fmt.Errorf("truncated result at line %d", n)
 			}
 
-			if s.meta.Status == "completed" && len(seen) != s.meta.Planned {
+			if s.meta.Status == StatusCompleted && len(seen) != s.meta.Planned {
 				return errors.New("incomplete results log")
 			}
 

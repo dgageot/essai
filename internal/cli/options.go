@@ -207,12 +207,7 @@ func (o *options) openRun(cmd *cobra.Command, args []string) error {
 		ref = args[0]
 	}
 
-	dir, err := results.Resolve(o.root, ref)
-	if err != nil {
-		return err
-	}
-
-	previous, err := results.Open(dir)
+	previous, err := results.OpenRef(o.root, ref)
 	if err != nil {
 		return err
 	}
@@ -221,8 +216,7 @@ func (o *options) openRun(cmd *cobra.Command, args []string) error {
 		return inspect(cmd.Context(), cmd.OutOrStdout(), previous, *o)
 	}
 
-	m := previous.Metadata()
-	c, err := eval.LoadWithOverrides(m.Campaign, m.Overrides)
+	c, err := previous.LoadCampaign()
 	if err != nil {
 		return err
 	}

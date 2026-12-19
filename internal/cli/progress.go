@@ -32,7 +32,7 @@ func newProgress(out io.Writer, c *eval.Campaign) *progress {
 		printer:  newTextPrinter(out),
 		campaign: c,
 		started:  time.Now(),
-		planned:  len(c.Scenarios) * c.Repeat,
+		planned:  c.PlannedAttempts(),
 		active:   make(map[eval.Key]eval.Event),
 	}
 }

@@ -61,35 +61,30 @@ func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Wri
 
 func plan(out io.Writer, c *eval.Campaign, list bool) error {
 	p := newTextPrinter(out)
-	var rows [][]string
-	var fixtures, checks int
 
-	for _, s := range c.Scenarios {
-		fixture := "-"
-		if s.Fixture != "" {
-			fixture = filepath.Base(string(s.Fixture))
-			fixtures++
-		}
+	if list {
+		rows := make([][]string, 0, len(c.Scenarios))
 
-		checks += len(s.Expect.Checks)
-		n := len(s.Expect.Criteria)
-
-		if list {
+		for _, s := range c.Scenarios {
 			file, err := filepath.Rel(filepath.Dir(c.Path), s.Path)
 			if err != nil {
 				return err
 			}
 
-			rows = append(rows, []string{s.Name, file, fixture, strconv.Itoa(len(s.Expect.Checks)), strconv.Itoa(n), strings.Join(s.Tags, ",")})
-		}
-	}
+			fixture := "-"
+			if s.Fixture != "" {
+				fixture = filepath.Base(string(s.Fixture))
+			}
 
-	if list {
+			rows = append(rows, []string{s.Name, file, fixture, strconv.Itoa(len(s.Expect.Checks)), strconv.Itoa(len(s.Expect.Criteria)), strings.Join(s.Tags, ",")})
+		}
+
 		p.table([]string{"SCENARIO", "FILE", "FIXTURE", "CHECKS", "CRITERIA", "TAGS"}, rows, 3, 4)
 	}
 
-	p.printf("Valid: %d scenarios, %d runs, concurrency %d\n", len(c.Scenarios), len(c.Scenarios)*c.Repeat, c.Concurrency)
-	p.printf("Up to %d fixture copies, %d command checks, %d judge calls\n", fixtures*c.Repeat, checks*c.Repeat, c.PlannedJudgeCalls())
+	plan := c.Plan()
+	p.printf("Valid: %d scenarios, %d runs, concurrency %d\n", len(c.Scenarios), plan.Attempts, c.Concurrency)
+	p.printf("Up to %d fixture copies, %d command checks, %d judge calls\n", plan.FixtureCopies, plan.CommandChecks, plan.JudgeCalls)
 
 	return p.err
 }

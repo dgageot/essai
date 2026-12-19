@@ -25,7 +25,7 @@ func HistoryFS(fsys fs.FS) ([]Entry, error) {
 	}
 
 	for i, run := range runs {
-		if run.Status == "running" {
+		if run.Status == StatusRunning {
 			continue
 		}
 
@@ -80,28 +80,28 @@ func entries(fsys fs.FS) ([]Entry, error) {
 	return runs, nil
 }
 
-// Resolve accepts a run directory, a run ID, or latest in the given history.
-func Resolve(root, ref string) (string, error) {
+// OpenRef opens a run by directory, ID or the latest entry in the given history.
+func OpenRef(root, ref string) (*Reader, error) {
 	fsys := os.DirFS(root)
 
 	if ref == "latest" {
 		runs, err := entries(fsys)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 
 		if len(runs) == 0 {
-			return "", fmt.Errorf("no saved runs in %s", root)
+			return nil, fmt.Errorf("no saved runs in %s", root)
 		}
 
-		return filepath.Join(root, runs[0].ID), nil
+		return Open(filepath.Join(root, runs[0].ID))
 	}
 
 	if filepath.Base(ref) == ref {
 		if _, err := fs.Stat(fsys, ref); err == nil {
-			return filepath.Join(root, ref), nil
+			return Open(filepath.Join(root, ref))
 		}
 	}
 
-	return ref, nil
+	return Open(ref)
 }

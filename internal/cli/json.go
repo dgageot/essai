@@ -12,7 +12,7 @@ import (
 func writeJSON(ctx context.Context, out io.Writer, run *results.Run) error {
 	const header = `{"results":[`
 	prefix := header
-	err := run.VisitOrderedJSON(ctx, run.Summary.Scenarios, func(record *io.SectionReader) error {
+	err := run.VisitOrderedJSON(ctx, func(record *io.SectionReader) error {
 		if _, err := io.WriteString(out, prefix); err != nil {
 			return err
 		}

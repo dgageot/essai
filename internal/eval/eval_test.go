@@ -136,6 +136,10 @@ func TestRepeatMetrics(t *testing.T) {
 
 	assert.Equal(t, 1, s.Errors)
 	assert.Equal(t, 3, s.Passed)
+	require.Len(t, s.Scenarios, 3)
+	assert.Equal(t, ScenarioPassed, s.Scenarios[0].Status)
+	assert.Equal(t, ScenarioFlaky, s.Scenarios[1].Status)
+	assert.Equal(t, ScenarioInconclusive, s.Scenarios[2].Status)
 	assert.InDelta(t, 2.0/3, s.PassAtK, 0.001)
 	assert.InDelta(t, 1.0/3, s.PassAllK, 0.001)
 }

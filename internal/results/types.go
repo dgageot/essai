@@ -37,6 +37,15 @@ type Run struct {
 	Summary eval.Summary
 }
 
+// Status is the persisted state of a run, independent of its check results.
+type Status string
+
+const (
+	StatusRunning     Status = "running"
+	StatusCompleted   Status = "completed"
+	StatusInterrupted Status = "interrupted"
+)
+
 // Metadata records the plan, inputs and execution state of a saved run.
 type Metadata struct {
 	Version      int               `json:"version"`
@@ -51,7 +60,7 @@ type Metadata struct {
 	Planned      int               `json:"planned_attempts"`
 	Repeat       int               `json:"repeat"`
 	Concurrency  int               `json:"concurrency"`
-	Status       string            `json:"status"`
+	Status       Status            `json:"status"`
 	EssaiVersion string            `json:"essai_version,omitempty"`
 	Revision     string            `json:"revision,omitempty"`
 }
@@ -61,7 +70,7 @@ type Entry struct {
 	ID       string    `json:"id"`
 	Started  time.Time `json:"started_at"`
 	Campaign string    `json:"campaign"`
-	Status   string    `json:"status"`
+	Status   Status    `json:"status"`
 	Counts   *Counts   `json:"-"`
 }
 

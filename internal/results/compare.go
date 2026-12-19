@@ -57,7 +57,7 @@ func (m metrics) median() int64 {
 }
 
 func (s *Reader) counts() (map[string]int, error) {
-	if s.meta.Status != "completed" {
+	if s.meta.Status != StatusCompleted {
 		return nil, fmt.Errorf("incomplete run %s: resume it before comparing", s.reference())
 	}
 
@@ -89,13 +89,13 @@ func (s *Reader) counts() (map[string]int, error) {
 }
 
 // Compare pairs only identical scenario definitions, fixtures and repeat counts.
-func Compare(ctx context.Context, left, right string) (*Comparison, error) {
-	a, err := Open(left)
+func Compare(ctx context.Context, root, left, right string) (*Comparison, error) {
+	a, err := OpenRef(root, left)
 	if err != nil {
 		return nil, err
 	}
 
-	b, err := Open(right)
+	b, err := OpenRef(root, right)
 	if err != nil {
 		return nil, err
 	}

@@ -37,7 +37,7 @@ func TestRecorderDefersPersistenceUntilRun(t *testing.T) {
 	assert.Equal(t, run.Dir, dir)
 	assert.True(t, run.Summary.Complete)
 	assert.Equal(t, 1, run.Summary.Passed)
-	assert.Equal(t, "completed", run.Metadata().Status)
+	assert.Equal(t, StatusCompleted, run.Metadata().Status)
 }
 
 func TestRecorderFinalizesAfterOutputFailure(t *testing.T) {
@@ -76,7 +76,7 @@ func TestRecorderFinalizesAfterOutputFailure(t *testing.T) {
 	saved, err := Open(dir)
 
 	require.NoError(t, err)
-	assert.Equal(t, "interrupted", saved.Metadata().Status)
+	assert.Equal(t, StatusInterrupted, saved.Metadata().Status)
 	want, err := json.Marshal(run.Summary)
 	require.NoError(t, err)
 	data, err := os.ReadFile(filepath.Join(dir, "summary.json"))
@@ -173,7 +173,7 @@ func TestRecorderStopsOnReplayFailure(t *testing.T) {
 	assert.Equal(t, eval.PhaseDone, events[0].Phase)
 	assert.Equal(t, 1, run.Summary.Reused)
 	assert.False(t, run.Summary.Complete)
-	assert.Equal(t, "interrupted", run.Metadata().Status)
+	assert.Equal(t, StatusInterrupted, run.Metadata().Status)
 
 	var saved []eval.Result
 	err = run.Visit(t.Context(), func(r eval.Result) error {

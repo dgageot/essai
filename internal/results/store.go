@@ -55,8 +55,8 @@ func createStore(ctx context.Context, c *eval.Campaign, previous *Reader) (*stor
 
 	meta := Metadata{
 		Version: version, Overrides: c.Overrides, ID: filepath.Base(dir), Parent: parent, Campaign: c.Path,
-		Fingerprint: fingerprint, Scenarios: scenarios, Started: now, Status: "running",
-		Planned: len(c.Scenarios) * c.Repeat, Repeat: c.Repeat, Concurrency: c.Concurrency,
+		Fingerprint: fingerprint, Scenarios: scenarios, Started: now, Status: StatusRunning,
+		Planned: c.PlannedAttempts(), Repeat: c.Repeat, Concurrency: c.Concurrency,
 	}
 
 	if info, ok := debug.ReadBuildInfo(); ok {
@@ -115,10 +115,10 @@ func (s *store) append(r eval.Result) error {
 
 func (s *store) finish(summary eval.Summary) error {
 	s.meta.Finished = new(time.Now().UTC())
-	s.meta.Status = "interrupted"
+	s.meta.Status = StatusInterrupted
 
 	if summary.Complete {
-		s.meta.Status = "completed"
+		s.meta.Status = StatusCompleted
 	}
 
 	return errors.Join(writeJSON(s.Dir, "summary.json", summary), writeJSON(s.Dir, "metadata.json", s.meta))

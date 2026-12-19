@@ -15,17 +15,7 @@ func compare(ctx context.Context, out io.Writer, o options, args []string) error
 		return errors.New("compare: expected --format text or markdown")
 	}
 
-	left, err := results.Resolve(o.root, args[0])
-	if err != nil {
-		return err
-	}
-
-	right, err := results.Resolve(o.root, args[1])
-	if err != nil {
-		return err
-	}
-
-	c, err := results.Compare(ctx, left, right)
+	c, err := results.Compare(ctx, o.root, args[0], args[1])
 	if err != nil {
 		return err
 	}

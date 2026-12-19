@@ -153,6 +153,26 @@ func load(open openDir, path, results string, o Overrides) (*Campaign, error) {
 	return &c, nil
 }
 
+// Plan counts attempts and the maximum work they can trigger.
+func (c *Campaign) Plan() Plan {
+	plan := Plan{Attempts: c.PlannedAttempts(), JudgeCalls: c.PlannedJudgeCalls()}
+
+	for _, s := range c.Scenarios {
+		if s.Fixture != "" {
+			plan.FixtureCopies += c.Repeat
+		}
+
+		plan.CommandChecks += len(s.Expect.Checks) * c.Repeat
+	}
+
+	return plan
+}
+
+// PlannedAttempts includes every repetition of each selected scenario.
+func (c *Campaign) PlannedAttempts() int {
+	return len(c.Scenarios) * c.Repeat
+}
+
 func (c *Campaign) judgeCallsPerRound() int {
 	calls := 0
 

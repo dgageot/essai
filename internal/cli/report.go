@@ -103,7 +103,7 @@ func (p *printer) summary(s eval.Summary) {
 			p.printf("  %s: judge split %dx on %q\n", item.Name, item.Disagreements[criterion], criterion)
 		}
 
-		if item.Status == "passed" || item.Runs == 0 {
+		if item.Status == eval.ScenarioPassed || item.Runs == 0 {
 			continue
 		}
 
