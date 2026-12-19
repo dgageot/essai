@@ -122,7 +122,7 @@ func (a *attempt) run(parent context.Context, s Scenario, n int) Result {
 	r := &a.result
 	*r = Result{
 		Scenario: s.Name, Attempt: n, Started: start.UTC(),
-		Timings: make(map[Phase]int64), Evidence: Evidence{Input: s.Input, Args: s.Args},
+		Timings: make(map[Phase]int64), Input: s.Input, Args: s.Args,
 	}
 
 	a.enter(PhaseFixture)

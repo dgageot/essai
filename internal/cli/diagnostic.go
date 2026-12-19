@@ -16,8 +16,8 @@ import (
 // YAML source into redirected stderr or CI logs.
 func FormatError(out io.Writer, err error) string {
 	t := terminalFor(out)
-	var input *eval.YAMLError
-	if errors.As(err, &input) {
+
+	if input, ok := errors.AsType[*eval.YAMLError](err); ok {
 		return yamlDiagnostic(input, t.interactive, t.color)
 	}
 
@@ -31,16 +31,12 @@ func FormatError(out io.Writer, err error) string {
 // Keep v4's strict decoding and scalar semantics. Use goccy's diagnostic
 // printer on just the offending line, not surrounding environment values.
 func yamlDiagnostic(input *eval.YAMLError, source, color bool) string {
-	var many *yaml.LoadErrors
-	var single *yaml.LoadError
 	var issues []*yaml.LoadError
-
-	switch {
-	case errors.As(input, &many):
+	if many, ok := errors.AsType[*yaml.LoadErrors](input); ok {
 		issues = many.Errors
-	case errors.As(input, &single):
+	} else if single, ok := errors.AsType[*yaml.LoadError](input); ok {
 		issues = []*yaml.LoadError{single}
-	default:
+	} else {
 		return input.Path + ": " + input.Error()
 	}
 

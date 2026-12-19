@@ -67,8 +67,10 @@ func TestIndividualJudgeUsage(t *testing.T) {
 func TestBatchJudge(t *testing.T) {
 	prompt := filepath.Join(t.TempDir(), "prompt")
 	answer, err := json.Marshal(agent.Answer{
-		Response: `{"verdicts":[{"id":2,"passed":false,"reason":"too short"},{"id":1,"passed":true,"reason":"friendly"}]}`,
-		Usage:    agent.Usage{InputTokens: 7, OutputTokens: 3, Cost: new(float64)},
+		Response:     `{"verdicts":[{"id":2,"passed":false,"reason":"too short"},{"id":1,"passed":true,"reason":"friendly"}]}`,
+		InputTokens:  7,
+		OutputTokens: 3,
+		Cost:         new(float64),
 	})
 	require.NoError(t, err)
 	var usage agent.Usage
@@ -78,7 +80,7 @@ func TestBatchJudge(t *testing.T) {
 			Batch: true, Output: "json",
 			Command: []string{"sh", "-ec", `cat > "$1"; printf %s "$2"`, "judge", prompt, string(answer)},
 		},
-		evidence:   Evidence{Input: "hi", Args: []string{"a b"}, Answer: agent.Answer{Response: "hello"}},
+		evidence:   Evidence{Input: "hi", Args: []string{"a b"}, Response: "hello"},
 		judgeCalls: &calls,
 		judgeUsage: &usage,
 	}
@@ -111,7 +113,7 @@ func TestBatchJudgeInvalidVerdicts(t *testing.T) {
 		{`{"verdicts":[{"id":1,"passed":true,"reason":"  "}]}`, "must return"},
 	} {
 		t.Run(tc.detail, func(t *testing.T) {
-			answer, err := json.Marshal(agent.Answer{Response: tc.response, Usage: agent.Usage{InputTokens: 5}})
+			answer, err := json.Marshal(agent.Answer{Response: tc.response, InputTokens: 5})
 			require.NoError(t, err)
 			var usage agent.Usage
 			var calls int

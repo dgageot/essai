@@ -166,7 +166,7 @@ func load(open openDir, path, results string, o Overrides) (*Campaign, error) {
 			return nil, errors.New("--judge-repeat requires a judge and a positive count")
 		}
 
-		c.Judge.Repeat = &o.JudgeRepeat
+		c.Judge.Repeat = new(o.JudgeRepeat)
 	}
 
 	if err := c.validateRunOptions(); err != nil {

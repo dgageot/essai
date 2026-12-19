@@ -175,16 +175,17 @@ func (g grader) verify(ctx context.Context, name string, command []string, input
 	stdout, err := g.exec(ctx, command, input)
 	check.Reason = strings.TrimSpace(stdout)
 
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
+	if err == nil {
 		check.Passed = true
-	case errors.As(err, &exit) && exit.ExitCode() == 1:
-		check.Reason = cmp.Or(check.Reason, err.Error())
-	default:
+		return check
+	}
+
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exit.ExitCode() != 1 {
 		return check.errored(err)
 	}
 
+	check.Reason = cmp.Or(check.Reason, err.Error())
 	return check
 }
 

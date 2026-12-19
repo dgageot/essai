@@ -260,6 +260,32 @@ func TestLaunchRate(t *testing.T) {
 	})
 }
 
+func TestLiveRefreshWhileWaitingForAgent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := campaignForTest(t, "run: {command: [wait]}", "a")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		var refreshes []time.Duration
+		opts := Options{Exec: fakeExec, Live: true, OnEvent: func(e Event) error {
+			if e.Phase == "" {
+				refreshes = append(refreshes, e.Time.Sub(start))
+			}
+
+			return nil
+		}}
+		var err error
+
+		go func() { _, err = c.Execute(ctx, opts) }()
+		synctest.Sleep(750 * time.Millisecond)
+		cancel()
+		synctest.Wait()
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, 750 * time.Millisecond}, refreshes)
+	})
+}
+
 func TestOutputFailureStopsScheduling(t *testing.T) {
 	c := campaignForTest(t, "run: {command: [cat]}", "a", "b")
 	failure := errors.New("disk full")

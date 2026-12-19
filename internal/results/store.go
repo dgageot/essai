@@ -128,8 +128,7 @@ func (s *Store) Append(r eval.Result) error {
 }
 
 func (s *Store) Finish(summary eval.Summary) error {
-	finished := time.Now().UTC()
-	s.meta.Finished = &finished
+	s.meta.Finished = new(time.Now().UTC())
 	s.meta.Status = "interrupted"
 
 	if summary.Complete {

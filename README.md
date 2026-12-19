@@ -20,6 +20,9 @@ your computer.
 
 ## Install
 
+Building Essai requires Go 1.27.5 or later. With `GOTOOLCHAIN=auto`, Go
+downloads the required toolchain if needed.
+
 Run `gogo install` (or `go install .`) from the repository. Go installs `essai`
 in `go env GOBIN`, or in `$(go env GOPATH)/bin` if GOBIN is empty. Make sure
 that directory is on `PATH`, then run `essai --help` from any directory.

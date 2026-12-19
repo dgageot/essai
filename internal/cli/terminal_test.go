@@ -38,7 +38,7 @@ func TestReportWithoutColor(t *testing.T) {
 
 func TestLiveLineWidth(t *testing.T) {
 	var buf bytes.Buffer
-	p := progress{printer: printer{w: &buf, terminal: terminal{color: true, width: 8}}}
+	p := progress{w: &buf, color: true, width: 8}
 
 	p.line(p.status(eval.StatusPass) + " 世界")
 

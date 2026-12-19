@@ -214,8 +214,7 @@ func (a *accumulator) finish(elapsed time.Duration, reason string) Summary {
 	}
 
 	if a.f1Count > 0 {
-		mean := a.f1Sum / float64(a.f1Count)
-		s.MeanToolF1 = &mean
+		s.MeanToolF1 = new(a.f1Sum / float64(a.f1Count))
 	}
 
 	for i := range s.Scenarios {

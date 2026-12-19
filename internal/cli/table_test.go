@@ -14,7 +14,7 @@ import (
 func TestTerminalTable(t *testing.T) {
 	for _, color := range []bool{true, false} {
 		var buf bytes.Buffer
-		p := printer{w: &buf, terminal: terminal{interactive: true, color: color, width: 34}}
+		p := printer{w: &buf, interactive: true, color: color, width: 34}
 
 		p.table([]string{"SCENARIO", "CHECKS"}, [][]string{{"salut 世界", "1"}, {"hello", "12"}}, 1)
 
@@ -34,7 +34,7 @@ func TestTerminalTable(t *testing.T) {
 
 func TestNarrowTablePreservesValues(t *testing.T) {
 	var buf bytes.Buffer
-	p := printer{w: &buf, terminal: terminal{interactive: true, width: 10}}
+	p := printer{w: &buf, interactive: true, width: 10}
 
 	p.table([]string{"RUN", "STATUS"}, [][]string{{"full-run-id", "completed"}})
 
@@ -57,7 +57,7 @@ func TestTableWriteError(t *testing.T) {
 	for _, interactive := range []bool{true, false} {
 		r, w := io.Pipe()
 		require.NoError(t, r.Close())
-		p := printer{w: w, terminal: terminal{interactive: interactive}}
+		p := printer{w: w, interactive: interactive}
 
 		p.table([]string{"RUN"}, [][]string{{"one"}})
 

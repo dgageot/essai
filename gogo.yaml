@@ -10,21 +10,25 @@ tasks:
 
   # Build the CLI
   build:
+    env: &toolchain {GOTOOLCHAIN: go1.27.5}
     cmd: go build -o essai .
     sources: go
     generates: [essai]
 
   # Install essai into GOBIN (default: GOPATH/bin)
   install:
+    env: *toolchain
     cmd: go install .
 
   # Run tests with the race detector
   test:
+    env: *toolchain
     cmd: go test -race -count=1 ./...
     sources: [go, "examples/**/*"]
 
   # Run Go linters, shared rubocop-go rules, and module checks
   lint:
+    env: *toolchain
     sources: [go-lint, .rubocop-go.yml]
     cmds:
       - cmd: golangci-lint run ./...
@@ -33,6 +37,7 @@ tasks:
 
   # Format Go source files
   format:
+    env: *toolchain
     cmd: golangci-lint fmt
     sources: go-lint
 
