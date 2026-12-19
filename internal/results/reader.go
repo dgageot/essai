@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/gofrs/flock"
 
@@ -130,6 +131,61 @@ func (s *Reader) Visit(ctx context.Context, visit func(eval.Result) error) error
 	}
 	defer f.Close()
 
+	return s.scan(ctx, f, func(r eval.Result, _ int64) error { return visit(r) })
+}
+
+// VisitOrderedJSON visits the original JSON records in scenario and attempt
+// order. Only offsets are retained, even when answers are large. The log must
+// support io.ReaderAt, as disk files and fstest.MapFS files do.
+func (s *Reader) VisitOrderedJSON(ctx context.Context, scenarios []eval.ScenarioSummary, visit func(*io.SectionReader) error) error {
+	f, err := s.fsys.Open("results.jsonl")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	log, ok := f.(io.ReaderAt)
+	if !ok {
+		return errors.New("ordered JSON requires random access to results.jsonl")
+	}
+
+	type span struct {
+		attempt      int
+		offset, size int64
+	}
+	index := make(map[string][]span)
+	var offset int64
+
+	err = s.scan(ctx, f, func(r eval.Result, size int64) error {
+		// The final newline separates records and is not part of the JSON.
+		index[r.Scenario] = append(index[r.Scenario], span{r.Attempt, offset, size - 1})
+		offset += size
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, scenario := range scenarios {
+		parts := index[scenario.Name]
+		slices.SortFunc(parts, func(a, b span) int { return cmp.Compare(a.attempt, b.attempt) })
+
+		for _, part := range parts {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+
+			if err := visit(io.NewSectionReader(log, part.offset, part.size)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// scan validates each record and reports its byte count including the newline.
+func (s *Reader) scan(ctx context.Context, f io.Reader, visit func(eval.Result, int64) error) error {
 	reader := bufio.NewReader(f)
 	seen := make(map[eval.Key]bool)
 
@@ -171,7 +227,7 @@ func (s *Reader) Visit(ctx context.Context, visit func(eval.Result) error) error
 
 		seen[r.Key()] = true
 
-		if err := visit(r); err != nil {
+		if err := visit(r, int64(len(line))); err != nil {
 			return err
 		}
 	}

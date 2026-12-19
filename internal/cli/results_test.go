@@ -149,6 +149,8 @@ run:
 	var report eval.Report
 	require.NoError(t, json.Unmarshal(out.Bytes(), &report))
 	assert.False(t, report.Summary.Complete)
+	require.Len(t, report.Results, 1)
+	assert.Equal(t, 1, report.Results[0].Attempt)
 	assert.Equal(t, 2, report.Summary.NotStarted)
 
 	paths, err := filepath.Glob(filepath.Join(dir, "results", "*"))
@@ -163,6 +165,10 @@ run:
 	assert.True(t, report.Summary.Complete)
 	assert.Equal(t, 3, report.Summary.Passed)
 	assert.Equal(t, 1, report.Summary.Reused)
+	require.Len(t, report.Results, 3)
+	for i, r := range report.Results {
+		assert.Equal(t, i+1, r.Attempt)
+	}
 
 	log, err := os.ReadFile(filepath.Join(dir, "log"))
 	require.NoError(t, err)

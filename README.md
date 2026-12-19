@@ -229,7 +229,7 @@ to choose what goes to stdout:
 | Format | Content |
 | --- | --- |
 | `text` (default) | Failures and a summary |
-| `json` | Ordered report at the end, spooled to a private temporary file |
+| `json` | Report streamed from `results.jsonl` at the end, in scenario and attempt order |
 | `jsonl` | One result per attempt in completion order, useful for large campaigns |
 | `junit` | XML with one test per attempt, separate failures and errors, and an extra error for an incomplete campaign |
 | `markdown` | Summary and failing scenarios for a pull request |
