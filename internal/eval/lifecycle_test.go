@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,18 +75,29 @@ expect: {equals: hi}`)
 }
 
 func TestTeardownAfterTimeout(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "cleaned")
+	synctest.Test(t, func(t *testing.T) {
+		c := campaignForTest(t, `timeout: 100ms
+run: {command: [wait]}
+teardown: [[cleanup]]`, "case")
+		cleaned := false
+		exec := func(ctx context.Context, command []string, stdin string, env ...string) (string, error) {
+			if command[0] == "cleanup" {
+				cleaned = ctx.Err() == nil
+				return "", ctx.Err()
+			}
+			return fakeExec(ctx, command, stdin, env...)
+		}
 
-	r := run(t, `timeout: 100ms
-run:
-  command: [sleep, '30']
-teardown:
-  - [touch, '`+marker+`']`, `input: hi
-expect: {equals: hi}`)
+		report, err := c.Execute(t.Context(), Options{Exec: exec, Collect: true})
 
-	assert.Equal(t, StatusError, r.Status)
-	assert.Contains(t, r.Error, "deadline exceeded")
-	assert.FileExists(t, marker)
+		require.NoError(t, err)
+		require.Len(t, report.Results, 1)
+		r := report.Results[0]
+		assert.Equal(t, StatusError, r.Status)
+		assert.Contains(t, r.Error, "deadline exceeded")
+		assert.Equal(t, int64(100), r.Timings[PhaseRun])
+		assert.True(t, cleaned)
+	})
 }
 
 func TestTeardownFailureDoesNotDiscardChecks(t *testing.T) {
@@ -101,29 +112,35 @@ expect: {equals: hello}`)
 }
 
 func TestCancellationDuringRun(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
-	c, err := Load(write(t, dir, "campaign.yaml", `scenarios: [case.yaml]
-repeat: 2
-run:
-  command: [sh, -c, 'touch "$1"; sleep 30', run, '{config_dir}/started']
-teardown:
-  - [touch, '{config_dir}/cleaned']`))
-	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan Report, 1)
+	synctest.Test(t, func(t *testing.T) {
+		c := campaignForTest(t, `repeat: 2
+run: {command: [wait]}
+teardown: [[cleanup]]`, "case")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var commands []string
+		exec := func(ctx context.Context, command []string, stdin string, env ...string) (string, error) {
+			commands = append(commands, command[0])
+			if command[0] == "cleanup" {
+				return "", ctx.Err()
+			}
+			return fakeExec(ctx, command, stdin, env...)
+		}
+		var report Report
+		var err error
 
-	go func() { done <- c.Run(ctx, nil) }()
-	require.Eventually(t, func() bool {
-		_, err := os.Stat(filepath.Join(dir, "started"))
-		return err == nil
-	}, 5*time.Second, 10*time.Millisecond)
-	cancel()
-	report := <-done
+		go func() { report, err = c.Execute(ctx, Options{Exec: exec, Collect: true}) }()
+		synctest.Wait()
 
-	require.Len(t, report.Results, 1)
-	assert.Contains(t, report.Results[0].Error, "context canceled")
-	assert.Equal(t, 1, report.Summary.Errors)
-	assert.FileExists(t, filepath.Join(dir, "cleaned"))
+		require.Equal(t, []string{"wait"}, commands)
+
+		cancel()
+		synctest.Wait()
+
+		require.ErrorIs(t, err, context.Canceled)
+		require.Len(t, report.Results, 1)
+		assert.Contains(t, report.Results[0].Error, "context canceled")
+		assert.Equal(t, 1, report.Summary.Errors)
+		assert.Equal(t, []string{"wait", "cleanup"}, commands)
+	})
 }

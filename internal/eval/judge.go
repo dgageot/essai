@@ -68,7 +68,7 @@ func (g grader) askJudge(ctx context.Context, instruction string, question any, 
 	if err != nil {
 		return err
 	}
-	return workspace.With(ctx, func(w workspace.Workspace) error {
+	return workspace.With(ctx, g.judgeExec, func(w workspace.Workspace) error {
 		if g.judgeCalls != nil {
 			(*g.judgeCalls)++
 		}

@@ -16,7 +16,7 @@ func TestFreshDirectory(t *testing.T) {
 	var previous string
 
 	for range 2 {
-		err := With(t.Context(), func(w Workspace) error {
+		err := With(t.Context(), nil, func(w Workspace) error {
 			assert.NotEqual(t, previous, w.Dir)
 			previous = w.Dir
 

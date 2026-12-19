@@ -66,9 +66,10 @@ type Evidence struct {
 // grader verifies the expectations of one attempt.
 type grader struct {
 	// exec runs check commands in the workspace of the attempt.
-	exec     workspace.Exec
-	judge    *agent.Config
-	evidence Evidence
+	exec      workspace.Exec
+	judge     *agent.Config
+	judgeExec workspace.Exec
+	evidence  Evidence
 
 	// What the judge costs this attempt. All are optional.
 	judgeUsage *agent.Usage

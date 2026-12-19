@@ -23,6 +23,9 @@ type Event struct {
 // Options lets streaming callers avoid retaining the full report. Replay supplies
 // previously completed logical attempts, excluding slots selected for retry.
 type Options struct {
+	// Exec overrides local execution for all commands, including hooks and
+	// judges. Concurrent attempts may call it simultaneously.
+	Exec    workspace.Exec
 	Replay  func(func(Result) error) error
 	OnEvent func(Event) error
 	Collect bool
@@ -75,13 +78,13 @@ func (c *Campaign) Execute(ctx context.Context, opts Options) (Report, error) {
 	}
 	var err error
 	if a.s.Runs < a.s.Planned {
-		err = workspace.With(ctx, func(w workspace.Workspace) (err error) {
+		err = workspace.With(ctx, opts.Exec, func(w workspace.Workspace) (err error) {
 			defer func() { err = errors.Join(err, cleanup(ctx, w, "after", c.After)) }()
 			if err := prepare(ctx, w, "before", c.Before); err != nil {
 				return err
 			}
 			// Limits apply to new work, not evidence replayed from a prior run.
-			return c.schedule(ctx, previous, a.s.Planned, opts.Live, func(e Event) error {
+			return c.schedule(ctx, previous, a.s.Planned, opts, func(e Event) error {
 				if e.Result != nil {
 					add(*e.Result)
 				}
@@ -144,7 +147,7 @@ func (l Limits) exceeded(s spending) error {
 
 // schedule launches at most concurrency attempts, in rounds. The coordinator
 // drains every started attempt even when the parent or the report writer fails.
-func (c *Campaign) schedule(ctx context.Context, previous map[Key]bool, planned int, live bool, observe func(Event) error) error {
+func (c *Campaign) schedule(ctx context.Context, previous map[Key]bool, planned int, opts Options, observe func(Event) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	limit := min(c.Concurrency, planned-len(previous))
@@ -155,7 +158,7 @@ func (c *Campaign) schedule(ctx context.Context, previous map[Key]bool, planned 
 	events := make(chan Event, limit)
 	emit := func(e Event) { events <- e }
 	var tick <-chan time.Time
-	if live {
+	if opts.Live {
 		ticker := time.NewTicker(250 * time.Millisecond)
 		defer ticker.Stop()
 		tick = ticker.C
@@ -184,7 +187,7 @@ func (c *Campaign) schedule(ctx context.Context, previous map[Key]bool, planned 
 			}
 			active++
 			go func() {
-				worker := attempt{campaign: c, slots: slots, emit: emit}
+				worker := attempt{campaign: c, exec: opts.Exec, slots: slots, emit: emit}
 				r := worker.run(ctx, scenario, n)
 				emit(Event{Key: r.Key(), Phase: PhaseDone, Time: time.Now(), Result: &r})
 			}()

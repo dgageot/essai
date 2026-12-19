@@ -22,8 +22,8 @@ type Workspace struct {
 }
 
 // With calls fn with a fresh, empty directory.
-// It removes the directory when fn returns.
-func With(ctx context.Context, fn func(Workspace) error) (err error) {
+// A nil exec runs commands locally. The directory is removed when fn returns.
+func With(ctx context.Context, exec Exec, fn func(Workspace) error) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -33,10 +33,13 @@ func With(ctx context.Context, fn func(Workspace) error) (err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 
+	if exec == nil {
+		exec = Local(dir)
+	}
 	name := "essai-" + strings.ToLower(rand.Text())
 	return fn(Workspace{
 		Dir:  dir,
-		Exec: Local(dir),
+		Exec: exec,
 		vars: strings.NewReplacer("{name}", name, "{workspace}", dir),
 	})
 }

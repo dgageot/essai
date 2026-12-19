@@ -90,6 +90,7 @@ type Report struct {
 
 type attempt struct {
 	campaign *Campaign
+	exec     workspace.Exec
 	slots    chan struct{}
 	emit     func(Event)
 	result   Result
@@ -118,7 +119,7 @@ func (a *attempt) run(parent context.Context, s Scenario, n int) Result {
 		Timings: make(map[Phase]int64), Evidence: Evidence{Input: s.Input, Args: s.Args},
 	}
 	a.enter(PhaseFixture)
-	err := workspace.With(ctx, func(w workspace.Workspace) error {
+	err := workspace.With(ctx, a.exec, func(w workspace.Workspace) error {
 		if err := s.copyFixture(w.Dir); err != nil {
 			return err
 		}
@@ -166,7 +167,7 @@ func (a *attempt) evaluate(parent, ctx context.Context, w workspace.Workspace, e
 	r.unpriced = r.Cost == nil
 	a.enter(PhaseChecks)
 	g := grader{
-		exec: w.WithPrefix(c.CheckPrefix), judge: c.Judge, evidence: r.Evidence,
+		exec: w.WithPrefix(c.CheckPrefix), judge: c.Judge, judgeExec: a.exec, evidence: r.Evidence,
 		judgeUsage: &r.JudgeUsage, judgeCalls: &r.JudgeCalls, unpriced: &r.unpriced,
 	}
 	r.Checks = g.score(ctx, expect)
