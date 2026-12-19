@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"text/tabwriter"
 
 	"essai/internal/eval"
 	"essai/internal/results"
@@ -36,33 +35,26 @@ func compare(ctx context.Context, out io.Writer, o options, args []string) error
 		p = textPrinter(out)
 	}
 
-	rows := append([][4]string{{"Metric", "Baseline", "Candidate", "Delta"}}, c.Metrics...)
+	headers := []string{"Metric", "Baseline", "Candidate", "Delta"}
 
 	if md {
 		p.printf("## Essai comparison\n\n- Baseline: %s\n- Candidate: %s\n\n", cell(c.Baseline), cell(c.Candidate))
 
-		for i, row := range rows {
-			p.printf("| %s | %s | %s | %s |\n", row[0], row[1], row[2], row[3])
+		p.printf("| %s | %s | %s | %s |\n", headers[0], headers[1], headers[2], headers[3])
+		p.printf("|---|---:|---:|---:|\n")
 
-			if i == 0 {
-				p.printf("|---|---:|---:|---:|\n")
-			}
+		for _, row := range c.Metrics {
+			p.printf("| %s | %s | %s | %s |\n", row[0], row[1], row[2], row[3])
 		}
 	} else {
 		p.printf("Baseline: %s\nCandidate: %s\n\n", c.Baseline, c.Candidate)
 
-		table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		p.w = table
-
-		for _, row := range rows {
-			p.printf("%s\t%s\t%s\t%s\n", row[0], row[1], row[2], row[3])
+		metrics := make([][]string, 0, len(c.Metrics))
+		for i := range c.Metrics {
+			metrics = append(metrics, c.Metrics[i][:])
 		}
 
-		if err := table.Flush(); err != nil {
-			return err
-		}
-
-		p.w = out
+		p.table(headers, metrics, 1, 2, 3)
 	}
 
 	p.printf("\n%d matched, %d improved, %d regressed, %d unchanged\n", c.Matched, c.Improved, c.Regressed, c.Unchanged)

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"text/tabwriter"
+	"strconv"
 	"time"
 
 	"essai/internal/agent"
@@ -28,20 +28,22 @@ func history(out io.Writer, root string) error {
 		return err
 	}
 
-	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	p := printer{w: table}
-	p.printf("RUN\tSTARTED\tCAMPAIGN\tSTATUS\tPASSED\tFAILED\tERRORS\n")
+	p := textPrinter(out)
+	rows := make([][]string, 0, len(runs))
 
 	for _, m := range runs {
-		counts := "-\t-\t-"
+		passed, failed, errs := "-", "-", "-"
 		if m.Counts != nil {
-			counts = fmt.Sprintf("%d\t%d\t%d", m.Counts.Passed, m.Counts.Failed, m.Counts.Errors)
+			passed = strconv.Itoa(m.Counts.Passed)
+			failed = strconv.Itoa(m.Counts.Failed)
+			errs = strconv.Itoa(m.Counts.Errors)
 		}
 
-		p.printf("%s\t%s\t%s\t%s\t%s\n", m.ID, m.Started.Format(time.RFC3339), filepath.Base(m.Campaign), m.Status, counts)
+		rows = append(rows, []string{m.ID, m.Started.Format(time.RFC3339), filepath.Base(m.Campaign), m.Status, passed, failed, errs})
 	}
 
-	return errors.Join(p.err, table.Flush())
+	p.table([]string{"RUN", "STARTED", "CAMPAIGN", "STATUS", "PASSED", "FAILED", "ERRORS"}, rows, 4, 5, 6)
+	return p.err
 }
 
 func inspect(ctx context.Context, out io.Writer, store *results.Store, o options) error {
