@@ -31,16 +31,22 @@ func TestLiveRunAndCrashRecovery(t *testing.T) {
 	c := testCampaign(t)
 	s, err := Create(t.Context(), c, "")
 	require.NoError(t, err)
+
 	_, err = Open(s.Dir)
+
 	require.ErrorContains(t, err, "still running")
+
 	require.NoError(t, s.Append(eval.Result{Scenario: "case", Attempt: 1, Status: eval.StatusPass}))
 	_, err = s.log.WriteString(`{"scenario":`)
 	require.NoError(t, err)
 	require.NoError(t, s.close()) // no Finish: simulate a crash during a write
+
 	old, err := Open(s.Dir)
 	require.NoError(t, err)
 	var got []eval.Result
+
 	err = old.Replay(t.Context(), false, func(r eval.Result) error { got = append(got, r); return nil })
+
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "case", got[0].Scenario)
@@ -53,13 +59,18 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 			s, err := Create(t.Context(), c, "")
 			require.NoError(t, err)
 			require.NoError(t, s.Finish(eval.Summary{}))
+
 			_, err = s.Campaign(t.Context())
+
 			require.NoError(t, err)
+
 			path := filepath.Join(filepath.Dir(c.Path), file)
 			original, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, append(original, []byte("\n# changed")...), 0o600))
+
 			_, err = s.Campaign(t.Context())
+
 			require.ErrorContains(t, err, "changed")
 		})
 	}
@@ -80,7 +91,9 @@ func TestRejectDamagedLogs(t *testing.T) {
 			_, err = s.log.WriteString(tc.extra)
 			require.NoError(t, err)
 			require.NoError(t, s.Finish(eval.Summary{Complete: true}))
+
 			err = s.Replay(t.Context(), false, func(eval.Result) error { return nil })
+
 			require.ErrorContains(t, err, tc.detail)
 		})
 	}
@@ -113,10 +126,13 @@ func TestCompareSkipsChangedAndInconclusive(t *testing.T) {
 		require.NoError(t, store.Finish(summary))
 		return store.Dir
 	}
+
 	a := save(false)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fixture", "data"), []byte("changed"), 0o600))
 	b := save(true)
+
 	comparison, err := Compare(t.Context(), a, b)
+
 	require.NoError(t, err)
 	assert.Contains(t, comparison.Details, "case: changed definition or fixture")
 	assert.Contains(t, comparison.Details, "broken: inconclusive (execution errors)")

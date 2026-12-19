@@ -22,7 +22,9 @@ func TestInvalidScenarios(t *testing.T) {
 		{"unused arguments", "expect: {equals: hi}\nargs: [one]", "{args}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.ErrorContains(t, loadInvalid(t, tc.scenario), tc.detail)
+			err := loadInvalid(t, tc.scenario)
+
+			assert.ErrorContains(t, err, tc.detail)
 		})
 	}
 }
@@ -33,6 +35,7 @@ func TestScenarioArgs(t *testing.T) {
 args: ['two words', '{input}']
 expect:
   equals: 'two words|{input}|question'`)
+
 	assert.Equal(t, StatusPass, r.Status)
 	assert.Equal(t, []string{"two words", "{input}"}, r.Args)
 }

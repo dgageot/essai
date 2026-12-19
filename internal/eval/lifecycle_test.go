@@ -31,7 +31,9 @@ teardown:
   - [test, -f, checked]
   - [sh, -c, 'echo "$1 $2" >> "$3"', cleanup, '{name}', '{workspace}', '{config_dir}/log']`))
 	require.NoError(t, err)
+
 	report := c.Run(t.Context(), nil)
+
 	require.Equal(t, 2, report.Summary.Passed, "%+v", report.Results)
 	data, err := os.ReadFile(filepath.Join(dir, "log"))
 	require.NoError(t, err)
@@ -51,6 +53,7 @@ teardown:
 
 func TestSetupFailureStillRunsTeardown(t *testing.T) {
 	dir := t.TempDir()
+
 	r := run(t, `setup:
   - [touch, partial]
   - [false]
@@ -61,6 +64,7 @@ teardown:
   - [sh, -c, 'echo cleanup >&2; exit 3']
   - [mv, partial, '`+dir+`/cleaned']`, `input: hi
 expect: {equals: hi}`)
+
 	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Error, "setup step 2")
 	assert.Contains(t, r.Error, "teardown step 1")
@@ -72,12 +76,14 @@ expect: {equals: hi}`)
 
 func TestTeardownAfterTimeout(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "cleaned")
+
 	r := run(t, `timeout: 100ms
 run:
   command: [sleep, '30']
 teardown:
   - [touch, '`+marker+`']`, `input: hi
 expect: {equals: hi}`)
+
 	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Error, "deadline exceeded")
 	assert.FileExists(t, marker)
@@ -87,6 +93,7 @@ func TestTeardownFailureDoesNotDiscardChecks(t *testing.T) {
 	r := run(t, `run: {command: [cat]}
 teardown: [[false]]`, `input: hello
 expect: {equals: hello}`)
+
 	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Error, "teardown step 1")
 	require.Len(t, r.Checks, 1)
@@ -106,6 +113,7 @@ teardown:
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan Report, 1)
+
 	go func() { done <- c.Run(ctx, nil) }()
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(filepath.Join(dir, "started"))
@@ -113,6 +121,7 @@ teardown:
 	}, 5*time.Second, 10*time.Millisecond)
 	cancel()
 	report := <-done
+
 	require.Len(t, report.Results, 1)
 	assert.Contains(t, report.Results[0].Error, "context canceled")
 	assert.Equal(t, 1, report.Summary.Errors)

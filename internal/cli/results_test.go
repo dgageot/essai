@@ -77,11 +77,14 @@ run:
 	writeScenarios(t, dir, "good", "wrong", "broken")
 
 	attempts, first := saved(t, ErrExecution, "run", campaign)
+
 	require.Len(t, attempts, 3)
 
 	// The sandbox is repaired. The agent that answers "nope" is not.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fixed"), nil, 0o600))
+
 	attempts, second := saved(t, ErrChecksFailed, "retry", first)
+
 	require.Len(t, attempts, 3)
 	assert.NotEqual(t, first, second)
 
@@ -117,7 +120,10 @@ func TestCompareTwoCampaigns(t *testing.T) {
 	_, candidate := saved(t, nil, "run", strong)
 
 	var out bytes.Buffer
-	require.NoError(t, Run(t.Context(), []string{"compare", baseline, candidate}, &out))
+
+	err := Run(t.Context(), []string{"compare", baseline, candidate}, &out)
+
+	require.NoError(t, err)
 	assert.Contains(t, out.String(), "case-hard: improved 0 -> 1 passes")
 	assert.Contains(t, out.String(), "2 matched, 1 improved, 0 regressed, 1 unchanged")
 	assert.Contains(t, out.String(), "+50.0 pp")
@@ -136,21 +142,28 @@ run:
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var out bytes.Buffer
+
 	err := RunWithProgress(ctx, []string{"run", file}, &out, interruptWriter{cancel})
+
 	require.ErrorIs(t, err, context.Canceled)
 	var report eval.Report
 	require.NoError(t, json.Unmarshal(out.Bytes(), &report))
 	assert.False(t, report.Summary.Complete)
 	assert.Equal(t, 2, report.Summary.NotStarted)
+
 	paths, err := filepath.Glob(filepath.Join(dir, "results", "*"))
 	require.NoError(t, err)
 	require.Len(t, paths, 1)
 	out.Reset()
-	require.NoError(t, Run(t.Context(), []string{"resume", paths[0]}, &out))
+
+	err = Run(t.Context(), []string{"resume", paths[0]}, &out)
+
+	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(out.Bytes(), &report))
 	assert.True(t, report.Summary.Complete)
 	assert.Equal(t, 3, report.Summary.Passed)
 	assert.Equal(t, 1, report.Summary.Reused)
+
 	log, err := os.ReadFile(filepath.Join(dir, "log"))
 	require.NoError(t, err)
 	assert.Equal(t, "ran\nran\nran\n", string(log))
@@ -167,10 +180,16 @@ func (w interruptWriter) Write(p []byte) (int, error) {
 
 func TestList(t *testing.T) {
 	var out bytes.Buffer
-	require.NoError(t, Run(t.Context(), []string{"list", "../../examples/codex.yaml"}, &out))
+
+	err := Run(t.Context(), []string{"list", "../../examples/codex.yaml"}, &out)
+
+	require.NoError(t, err)
 	assert.Contains(t, out.String(), "convert a file")
 	assert.Contains(t, out.String(), "1 fixture copies, 2 command checks")
-	require.Error(t, Run(t.Context(), []string{"compare", "one"}, io.Discard))
+
+	err = Run(t.Context(), []string{"compare", "one"}, io.Discard)
+
+	require.Error(t, err)
 }
 
 func TestLiveDisplay(t *testing.T) {
@@ -178,11 +197,15 @@ func TestLiveDisplay(t *testing.T) {
 	p := newProgress(&buf, &eval.Campaign{Scenarios: []eval.Scenario{{Name: "one"}}, Repeat: 1, Concurrency: 1})
 	p.width = 90
 	key := eval.Key{Scenario: "one", Attempt: 1}
+
 	p.event(eval.Event{Key: key, Phase: eval.PhaseRun, Time: time.Now()})
 	p.event(eval.Event{})
+
 	assert.Contains(t, buf.String(), "one #1")
+
 	p.event(eval.Event{Key: key, Result: &eval.Result{Scenario: "one", Attempt: 1, Status: eval.StatusPass}})
 	p.clear()
+
 	assert.Contains(t, buf.String(), "100%")
 	assert.Contains(t, buf.String(), "1 passed")
 	assert.Empty(t, p.active)
@@ -197,19 +220,31 @@ func TestCompareRegressionGate(t *testing.T) {
 	_, first := saved(t, nil, "run", "strong.yaml")
 	saved(t, ErrChecksFailed, "run", "weak.yaml")
 	args := []string{"compare", filepath.Base(first), "latest"}
+
 	text := commandOutput(t, args...)
+
 	assert.Contains(t, text, "1 regressed")
 	assert.Contains(t, text, "-50.0 pp")
 	assert.Contains(t, text, "not significant")
-	assert.Contains(t, commandOutput(t, append(args, "--max-regression", "0.5")...), "gate: PASS")
+
+	text = commandOutput(t, append(args, "--max-regression", "0.5")...)
+
+	assert.Contains(t, text, "gate: PASS")
+
 	for _, gate := range []string{"--fail-on-regression", "--max-regression=0.49"} {
 		var out bytes.Buffer
-		require.ErrorIs(t, Run(t.Context(), append(args, gate, "--format", "markdown"), &out), ErrChecksFailed)
+
+		err := Run(t.Context(), append(args, gate, "--format", "markdown"), &out)
+
+		require.ErrorIs(t, err, ErrChecksFailed)
 		assert.Contains(t, out.String(), "| Pass rate | 100.0% | 50.0% | -50.0 pp |")
 		assert.Contains(t, out.String(), "gate: FAIL")
 	}
+
 	for _, bad := range []string{"NaN", "1.01", "-1"} {
-		require.ErrorIs(t, Run(t.Context(), append(args, "--max-regression="+bad), io.Discard), errInvalidArguments)
+		err := Run(t.Context(), append(args, "--max-regression="+bad), io.Discard)
+
+		require.ErrorIs(t, err, errInvalidArguments)
 	}
 }
 
@@ -222,7 +257,9 @@ func TestCompareReliability(t *testing.T) {
   command: [sh, -ec, 'if test -e "$1"; then echo wrong; else touch "$1"; cat; fi', agent, '{config_dir}/seen']`), 0o600))
 	_, first := saved(t, nil, "run", "strong.yaml")
 	saved(t, ErrChecksFailed, "run", "weak.yaml")
+
 	out := commandOutput(t, "compare", first, "latest", "--format", "markdown")
+
 	assert.Contains(t, out, "| Pass rate | 100.0% | 25.0% | -75.0 pp |")
 	assert.Contains(t, out, "| pass@2 | 100.0% | 50.0% | -50.0 pp |")
 	assert.Contains(t, out, "| pass^2 | 100.0% | 0.0% | -100.0 pp |")

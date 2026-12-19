@@ -14,6 +14,7 @@ repeat: 2`,
 		"name: 'case <&>'\ninput: hi\nexpect: {equals: '<expected>'}",
 		"input: good\nexpect: {equals: good}",
 		"input: broken\nexpect: {equals: broken}")
+
 	require.ErrorIs(t, err, ErrExecution)
 	var suite struct {
 		XMLName  xml.Name   `xml:"testsuite"`
@@ -38,6 +39,7 @@ repeat: 2`,
 
 func TestIncompleteJUnit(t *testing.T) {
 	out, err := invoke(t, "run", "output: junit\nbefore: [[false]]\nrun: {command: [cat]}", "input: hi\nexpect: {equals: hi}")
+
 	require.Error(t, err)
 	assert.Contains(t, out, `errors="1"`)
 	assert.Contains(t, out, "Incomplete campaign")
@@ -46,6 +48,7 @@ func TestIncompleteJUnit(t *testing.T) {
 
 func TestMarkdown(t *testing.T) {
 	out, err := invoke(t, "run", "output: markdown\nrun: {command: [cat]}", "name: 'a|b <c>'\ninput: hi\nexpect: {equals: hello}")
+
 	require.ErrorIs(t, err, ErrChecksFailed)
 	assert.Contains(t, out, "| Passed | Failed | Errors |")
 	assert.Contains(t, out, "| 0/1 | 1 | 0 |")

@@ -11,11 +11,13 @@ import (
 func TestInputIsOneArgument(t *testing.T) {
 	c := Config{Command: []string{"pi", "--print", "{input}"}}
 	prompt := "a 'quoted' value\n$(echo hello) {input}"
+
 	a, err := c.Run(t.Context(), func(_ context.Context, args []string, stdin string, _ ...string) (string, error) {
 		assert.Empty(t, stdin)
 		assert.Equal(t, []string{"pi", "--print", prompt}, args)
 		return "ok\n", nil
 	}, prompt)
+
 	require.NoError(t, err)
 	assert.Equal(t, "ok", a.Response)
 	assert.Nil(t, a.Tools)
@@ -24,11 +26,13 @@ func TestInputIsOneArgument(t *testing.T) {
 
 func TestJSONAgent(t *testing.T) {
 	c := Config{Command: []string{"my-agent"}, Output: "json"}
+
 	a, err := c.Run(t.Context(), func(_ context.Context, args []string, stdin string, _ ...string) (string, error) {
 		assert.Equal(t, "line 1\nline 2\n", stdin)
 		assert.Equal(t, c.Command, args)
 		return `{"response":"hello","cost":0.03,"tools":["read"],"input_tokens":12,"output_tokens":1}`, nil
 	}, "line 1\nline 2\n")
+
 	require.NoError(t, err)
 	assert.Equal(t, "hello", a.Response)
 	require.NotNil(t, a.Cost)
@@ -47,6 +51,7 @@ func TestCodexEvents(t *testing.T) {
 {"type":"item.completed","item":{"type":"mcp_tool_call","tool":"read"}}
 {"type":"item.completed","item":{"type":"agent_message","text":"Done"}}
 {"type":"turn.completed","usage":{"input_tokens":71,"output_tokens":2}}`)
+
 	require.NoError(t, err)
 	assert.Equal(t, "Done", a.Response)
 	assert.Equal(t, []string{"command_execution", "read"}, a.Tools)
@@ -65,6 +70,7 @@ func TestDockerAgentEvents(t *testing.T) {
 {"type":"token_usage","usage":{"input_tokens":10,"output_tokens":2,"cost":0.2}}
 {"type":"token_usage","usage":{"snapshot_only":true,"output_tokens":6,"cost":0.2}}
 {"type":"stream_stopped"}`)
+
 	require.NoError(t, err)
 	assert.Equal(t, "Hello!", a.Response)
 	assert.Equal(t, []string{"list"}, a.Tools)
@@ -86,7 +92,9 @@ func TestInvalidOutput(t *testing.T) {
 	} {
 		t.Run(tc.detail, func(t *testing.T) {
 			c := Config{Command: []string{"stub"}, Output: tc.format}
+
 			_, err := c.Run(t.Context(), func(context.Context, []string, string, ...string) (string, error) { return tc.input, nil }, "hi")
+
 			require.ErrorContains(t, err, tc.detail)
 		})
 	}

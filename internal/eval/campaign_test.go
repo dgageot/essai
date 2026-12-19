@@ -13,7 +13,9 @@ import (
 func TestCampaignDefaults(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "hi.yaml", "input: hi\nexpect: {equals: hi}")
+
 	c, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [hi.yaml]"))
+
 	require.NoError(t, err)
 	assert.Equal(t, 5*time.Minute, c.Timeout)
 	assert.Equal(t, 1, c.Repeat)
@@ -31,7 +33,9 @@ expect: {equals: hi}`)
 	c, err := Load(write(t, dir, "campaign.yaml", `run: {command: [cat]}
 scenarios: [cases/c.yaml, cases/*.yaml, cases/b.yaml]`))
 	require.NoError(t, err)
+
 	report := c.Run(t.Context(), nil)
+
 	var names []string
 	for _, r := range report.Results {
 		names = append(names, r.Scenario)
@@ -64,9 +68,11 @@ func TestCampaignDirectoryIsNotAPattern(t *testing.T) {
 				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 				write(t, filepath.Dir(path), filepath.Base(path), "input: hi\nexpect: {equals: hi}")
 			}
+
 			names := scenarioNames(t, write(t, dir, "campaign.yaml", `run: {command: [cat]}
 scenarios: [cases/a.yaml, 'cases/**/*.yaml', '../shared/*.yaml']
 exclude: [cases/slow.yaml, 'cases/deep/skip/**', ../shared/e.yaml]`))
+
 			assert.Equal(t, []string{"a", "b", "d"}, names)
 		})
 	}
@@ -79,9 +85,11 @@ func TestAbsoluteScenarioPatterns(t *testing.T) {
 	for _, name := range []string{"a", "b", "c"} {
 		write(t, cases, name+".yaml", "input: hi\nexpect: {equals: hi}")
 	}
+
 	names := scenarioNames(t, write(t, t.TempDir(), "campaign.yaml", "run: {command: [cat]}\n"+
 		"scenarios: ['"+filepath.Join(cases, "*.yaml")+"', '"+filepath.Join(cases, "c.yaml")+"']\n"+
 		"exclude: ['"+filepath.Join(cases, "b.yaml")+"', a.yaml]"))
+
 	// A relative exclusion only applies below the campaign.
 	assert.Equal(t, []string{"a", "c"}, names)
 }
@@ -112,7 +120,9 @@ func TestInvalidCampaigns(t *testing.T) {
 			for _, file := range []string{"hi.yaml", "hello.yaml"} {
 				write(t, dir, file, "name: hi\ninput: hi\nexpect: {equals: hi}")
 			}
+
 			_, err := Load(write(t, dir, "bad.yaml", tc.config))
+
 			require.ErrorContains(t, err, tc.detail)
 		})
 	}
@@ -126,7 +136,9 @@ func TestConfigRelativeAgent(t *testing.T) {
   command: [cat, '{config_dir}/agent config']
 scenarios: [ready.yaml]`))
 	require.NoError(t, err)
+
 	report := c.Run(t.Context(), nil)
+
 	require.Len(t, report.Results, 1)
 	assert.Equal(t, StatusPass, report.Results[0].Status)
 }
@@ -139,12 +151,14 @@ func TestFilterScenarios(t *testing.T) {
 	write(t, sub, "slow.yaml", "input: hi\ntags: [coding, slow]\nexpect: {equals: hi}")
 	write(t, sub, "ignored.yaml", "invalid: definition")
 	write(t, dir, "cases/other.yaml", "input: hi\ntags: [other]\nexpect: {equals: hi}")
+
 	c, err := Load(write(t, dir, "campaign.yaml", `scenarios: [cases/**/*.yaml]
 exclude: [cases/**/ignored.yaml]
 tags:
   include: [coding]
   exclude: [slow]
 run: {command: [cat]}`))
+
 	require.NoError(t, err)
 	require.Len(t, c.Scenarios, 1)
 	assert.Equal(t, "good", c.Scenarios[0].Name)
@@ -166,7 +180,9 @@ func TestCostLimitNeedsReportedCosts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
+
 			_, err := Load(write(t, dir, "campaign.yaml", "scenarios: [case.yaml]\n"+tc.config))
+
 			if tc.detail == "" {
 				require.NoError(t, err)
 				return
@@ -181,7 +197,9 @@ func TestInvalidConcurrencyAndLimits(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, "case.yaml", "input: hi\nexpect: {equals: hi}")
+
 			_, err := Load(write(t, dir, "campaign.yaml", "run: {command: [cat]}\nscenarios: [case.yaml]\n"+line))
+
 			require.Error(t, err)
 		})
 	}

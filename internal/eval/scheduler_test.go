@@ -27,7 +27,9 @@ func TestRoundsAndCollectionOrder(t *testing.T) {
 	c := campaignForTest(t, "repeat: 2\nrun: {command: [cat]}", "a", "b")
 	assert.Equal(t, 1, c.Concurrency)
 	var order []Key
+
 	report := c.Run(t.Context(), func(r Result) { order = append(order, r.Key()) })
+
 	assert.Equal(t, []Key{{"a", 1}, {"b", 1}, {"a", 2}, {"b", 2}}, order)
 	var collected []Key
 	for _, r := range report.Results {
@@ -52,6 +54,7 @@ after:
   - [sh, -c, 'echo after >> "$1"', after, '{config_dir}/log']`, "a", "b", "c")
 	active, peak := 0, 0
 	phases := map[Key][]Phase{}
+
 	report, err := c.Execute(t.Context(), Options{OnEvent: func(e Event) error {
 		phases[e.Key] = append(phases[e.Key], e.Phase)
 		if e.Phase == PhaseFixture {
@@ -64,6 +67,7 @@ after:
 		}
 		return nil
 	}})
+
 	require.NoError(t, err)
 	assert.Empty(t, report.Results)
 	assert.Equal(t, 12, report.Summary.Passed)
@@ -73,6 +77,7 @@ after:
 	}
 	assert.Zero(t, active)
 	assert.Equal(t, 3, peak)
+
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(c.Path), "log"))
 	require.NoError(t, err)
 	assert.Equal(t, "before\nafter\n", string(data))
@@ -89,6 +94,7 @@ after:
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	started := 0
+
 	report, err := c.Execute(ctx, Options{OnEvent: func(e Event) error {
 		if e.Phase == PhaseRun {
 			started++
@@ -98,11 +104,13 @@ after:
 		}
 		return nil
 	}})
+
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 3, report.Summary.Interrupted)
 	assert.Equal(t, 17, report.Summary.NotStarted)
 	assert.False(t, report.Summary.Complete)
 	assert.Zero(t, report.Summary.Flaky)
+
 	files, err := filepath.Glob(filepath.Join(filepath.Dir(c.Path), "essai-*"))
 	require.NoError(t, err)
 	assert.Len(t, files, 3)
@@ -113,7 +121,9 @@ func TestBeforeFailureStillRunsAfter(t *testing.T) {
 	c := campaignForTest(t, `before: [[false]]
 after: [[touch, '{config_dir}/after']]
 run: {command: [cat]}`, "a")
+
 	report, err := c.Execute(t.Context(), Options{})
+
 	require.ErrorContains(t, err, "before step 1")
 	assert.FileExists(t, filepath.Join(filepath.Dir(c.Path), "after"))
 	assert.Equal(t, 1, report.Summary.NotStarted)
@@ -127,7 +137,9 @@ func TestLimits(t *testing.T) {
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
 			c := campaignForTest(t, "limits: {"+tc.limit+"}\nrun: {"+tc.command+"}", "a", "b", "c")
+
 			report, err := c.Execute(t.Context(), Options{})
+
 			require.ErrorContains(t, err, tc.reason)
 			assert.False(t, report.Summary.Complete)
 			assert.Equal(t, 2, report.Summary.NotStarted)
@@ -149,6 +161,7 @@ judge: {command: [echo, '{"response":"{\"passed\":true,\"reason\":\"yes\"}"}'], 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			report, err := tc.campaign.Execute(t.Context(), Options{Collect: true})
+
 			require.ErrorContains(t, err, "cost limit cannot be enforced: a #1 reported no cost")
 			assert.Equal(t, 2, report.Summary.NotStarted)
 			// The attempt itself is not at fault.
@@ -159,7 +172,9 @@ judge: {command: [echo, '{"response":"{\"passed\":true,\"reason\":\"yes\"}"}'], 
 
 	// Attempts that report their cost run until the limit.
 	c := campaignForTest(t, limit+priced, "a", "b", "c")
+
 	report, err := c.Execute(t.Context(), Options{})
+
 	require.NoError(t, err)
 	assert.Equal(t, 3, report.Summary.Passed)
 }
@@ -167,7 +182,9 @@ judge: {command: [echo, '{"response":"{\"passed\":true,\"reason\":\"yes\"}"}'], 
 func TestLaunchRate(t *testing.T) {
 	c := campaignForTest(t, "limits: {rate: 20}\nconcurrency: 3\nrun: {command: [cat]}", "a", "b", "c")
 	start := time.Now()
+
 	report, err := c.Execute(t.Context(), Options{})
+
 	require.NoError(t, err)
 	assert.Equal(t, 3, report.Summary.Passed)
 	assert.GreaterOrEqual(t, time.Since(start), 100*time.Millisecond)
@@ -176,18 +193,21 @@ func TestLaunchRate(t *testing.T) {
 func TestOutputFailureStopsScheduling(t *testing.T) {
 	c := campaignForTest(t, "run: {command: [cat]}", "a", "b")
 	failure := errors.New("disk full")
+
 	report, err := c.Execute(t.Context(), Options{OnEvent: func(e Event) error {
 		if e.Result != nil {
 			return failure
 		}
 		return nil
 	}})
+
 	require.ErrorIs(t, err, failure)
 	assert.Equal(t, 1, report.Summary.NotStarted)
 }
 
 func TestReliability(t *testing.T) {
 	s := summarize(2, []Result{{Scenario: "a", Status: StatusPass}, {Scenario: "a", Status: StatusFail}, {Scenario: "b", Status: StatusPass}, {Scenario: "b", Status: StatusError}})
+
 	assert.Equal(t, 1, s.Flaky)
 	assert.Equal(t, 1, s.Inconclusive)
 }
@@ -217,7 +237,9 @@ judge:
     - judge
     - '{config_dir}/exclusive'`))
 	require.NoError(t, err)
+
 	report, err := c.Execute(t.Context(), Options{Collect: true})
+
 	require.NoError(t, err)
 	s := report.Summary
 	require.Equal(t, 5, s.Passed, "%+v", report.Results)
@@ -251,10 +273,12 @@ judge:
   concurrency: 1
   command: [sh, -c, 'sleep 0.3; echo "{\"passed\":true,\"reason\":\"yes\"}"']`, "a", "b", "c", "d", "e")
 	phases := map[Key][]Phase{}
+
 	report, err := c.Execute(t.Context(), Options{Collect: true, OnEvent: func(e Event) error {
 		phases[e.Key] = append(phases[e.Key], e.Phase)
 		return nil
 	}})
+
 	require.NoError(t, err)
 	require.Equal(t, 5, report.Summary.Passed, "%+v", report.Results)
 
@@ -277,7 +301,9 @@ timeout: 300ms
 judge:
   concurrency: 1
   command: [sleep, '30']`, "a", "b")
+
 	report, err := c.Execute(t.Context(), Options{Collect: true})
+
 	require.NoError(t, err)
 	require.Equal(t, 2, report.Summary.Errors, "%+v", report.Results)
 	for _, r := range report.Results {
@@ -296,6 +322,7 @@ judge:
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	waiting, judging := 0, 0
+
 	report, err := c.Execute(ctx, Options{Collect: true, OnEvent: func(e Event) error {
 		switch e.Phase {
 		case PhaseJudgeWait:
@@ -309,6 +336,7 @@ judge:
 		}
 		return nil
 	}})
+
 	require.ErrorIs(t, err, context.Canceled)
 	require.Len(t, report.Results, 2)
 	queued := 0
@@ -334,7 +362,9 @@ judge:
 	// A turn that is never released would block the other attempts forever.
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
+
 	report, err := c.Execute(ctx, Options{})
+
 	require.NoError(t, err)
 	assert.Equal(t, 3, report.Summary.Errors)
 	assert.Equal(t, 3, report.Summary.JudgeCalls)

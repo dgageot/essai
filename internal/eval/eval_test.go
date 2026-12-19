@@ -54,6 +54,7 @@ judge:
 expect:
   criteria: [polite]
 `)
+
 	require.Len(t, r.Checks, 1)
 	assert.Equal(t, StatusFail, r.Status)
 	assert.Equal(t, "criteria", r.Checks[0].Kind)
@@ -65,6 +66,7 @@ func TestIncompleteVerdictIsError(t *testing.T) {
 judge: {command: [echo, '{"reason":"not sure"}']}
 `, `input: hello
 expect: {criteria: [polite]}`)
+
 	require.Len(t, r.Checks, 1)
 	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Checks[0].Error, "must return")
@@ -74,6 +76,7 @@ func TestUnavailableEvidenceIsNotSuccess(t *testing.T) {
 	r := run(t, `run: {command: [cat]}
 `, `input: hello
 expect: {tools: [], max_cost: 0}`)
+
 	require.Len(t, r.Checks, 2)
 	assert.Equal(t, StatusError, r.Status)
 	assert.Contains(t, r.Checks[0].Error, "tool calls")
@@ -95,12 +98,15 @@ expect:
   checks:
     no file: [sh, -c, 'echo unexpected; exit 1']
 `)
+
 	require.Len(t, r.Checks, 7)
 	assert.Equal(t, StatusFail, r.Status)
 	require.NotNil(t, r.Checks[4].F1)
 	assert.InDelta(t, 0.5, *r.Checks[4].F1, 0.001)
 	assert.Equal(t, "unexpected", r.Checks[6].Reason)
+
 	s := summarize(1, []Result{r})
+
 	assert.Equal(t, 4, s.ChecksPassed)
 	assert.Equal(t, 7, s.Checks)
 	require.NotNil(t, s.ReportedCost)
@@ -118,6 +124,7 @@ func TestRepeatMetrics(t *testing.T) {
 		{Scenario: "never", Status: StatusError},
 		{Scenario: "never", Status: StatusFail},
 	})
+
 	assert.Equal(t, 1, s.Errors)
 	assert.Equal(t, 3, s.Passed)
 	assert.InDelta(t, 2.0/3, s.PassAtK, 0.001)
@@ -137,10 +144,13 @@ expect:
     same workspace: [sh, -c, 'test -e marker && test "$ROLE" = checker']
   criteria: [correct role]
 `)
+
 	assert.Equal(t, StatusPass, r.Status)
 	require.Len(t, r.Checks, 3)
 	assert.Equal(t, "correct", r.Checks[2].Reason)
+
 	s := summarize(1, []Result{r})
+
 	assert.Equal(t, 1, s.Criteria)
 	assert.Equal(t, 1, s.CriteriaPassed)
 }

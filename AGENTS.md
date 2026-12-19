@@ -18,3 +18,9 @@ Keep agents and execution environments configurable through YAML. Prefer command
 - Update examples and tests when the YAML format changes. Run `gogo --force` to build, lint, and test with the race detector.
 - Run `gogo format` to format Go files and `gogo lint` to run golangci-lint, the shared rubocop-go rules, and `go mod tidy --diff`.
 - Use `gogo run -- examples/uppercase.yaml` for an offline test. Use `gogo validate -- examples/codex.yaml` to check a campaign without calling a model.
+
+## Test style
+
+- Group tests into setup, action, and assertions (Given/When/Then). Separate blocks with one blank line, without labeling them with comments.
+- Keep the action visible: assign its result to a variable rather than calling the function under test inside `assert` or `require`.
+- Skip setup when none is needed. In multi-step tests, follow each action with its own block of assertions.

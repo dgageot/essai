@@ -29,7 +29,9 @@ expect:
 scenarios: [cases/greet.yaml]
 `))
 	require.NoError(t, err)
+
 	report := c.Run(t.Context(), nil)
+
 	require.Len(t, report.Results, 1)
 	assert.Equal(t, StatusPass, report.Results[0].Status)
 	assert.Equal(t, "Say hello", report.Results[0].Scenario)
@@ -50,6 +52,7 @@ run:
 
 	// The agent deletes the file. The next attempt and the fixture still have it.
 	report := c.Run(t.Context(), nil)
+
 	assert.Equal(t, 2, report.Summary.Passed, "%+v", report.Results)
 	assert.FileExists(t, original)
 }
@@ -69,6 +72,7 @@ teardown: [[touch, '{config_dir}/teardown']]`))
 	require.NoError(t, os.Remove(fixture))
 
 	report := c.Run(t.Context(), nil)
+
 	require.Len(t, report.Results, 1)
 	assert.Equal(t, StatusError, report.Results[0].Status)
 	assert.Contains(t, report.Results[0].Error, "copy fixture")
@@ -83,6 +87,7 @@ func TestInvalidFixtures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := loadInvalid(t, "expect: {equals: hi}\nfixture: "+tc.fixture)
+
 			assert.ErrorContains(t, err, tc.detail)
 		})
 	}

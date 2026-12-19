@@ -31,9 +31,11 @@ func TestNoCommandPrintsTheHelp(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
+	err := cmd.Run()
+
 	// No campaign ran: a script must not read this as a pass.
 	var exit *exec.ExitError
-	require.ErrorAs(t, cmd.Run(), &exit)
+	require.ErrorAs(t, err, &exit)
 	assert.Equal(t, exitError, exit.ExitCode())
 	assert.Empty(t, stdout.String())
 	assert.True(t, strings.HasPrefix(stderr.String(), "Essai evaluates"), stderr.String())
@@ -81,19 +83,23 @@ teardown:
 	require.NoError(t, err)
 	var diagnostics bytes.Buffer
 	cmd.Stdout, cmd.Stderr = stdout, &diagnostics
+
 	require.NoError(t, cmd.Start())
 	require.NoError(t, stdout.Close())
 
 	// Read one result, like `essai run campaign.yaml | head -1`.
 	line, err := bufio.NewReader(report).ReadString('\n')
+
 	require.NoError(t, err)
 	assert.Contains(t, line, `"scenario":"first"`)
+
 	require.NoError(t, report.Close())
 	write("reader-closed", "")
+	err = cmd.Wait()
 
 	// The command reports the failed write. No signal kills it.
 	var exit *exec.ExitError
-	require.ErrorAs(t, cmd.Wait(), &exit, diagnostics.String())
+	require.ErrorAs(t, err, &exit, diagnostics.String())
 	assert.Equal(t, 2, exit.ExitCode(), diagnostics.String())
 	assert.Contains(t, diagnostics.String(), "broken pipe")
 

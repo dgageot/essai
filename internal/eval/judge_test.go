@@ -22,11 +22,15 @@ judge:
   command: [cat]
   batch: true
   concurrency: `
+
 	c, err := Load(write(t, dir, "campaign.yaml", config+"2"))
+
 	require.NoError(t, err)
 	assert.True(t, c.Judge.Batch)
 	assert.Equal(t, 2, c.Judge.Concurrency)
+
 	_, err = Load(write(t, dir, "campaign.yaml", config+"-1"))
+
 	require.ErrorContains(t, err, "judge: concurrency")
 }
 
@@ -38,7 +42,9 @@ func TestIndividualJudgeUsage(t *testing.T) {
 		judgeCalls: &calls,
 		judgeUsage: &usage,
 	}
+
 	checks := g.criteria(t.Context(), []string{"polite", "correct"})
+
 	require.Len(t, checks, 2)
 	for _, check := range checks {
 		assert.Contains(t, check.Error, "must return passed and reason")
@@ -70,13 +76,16 @@ func TestBatchJudge(t *testing.T) {
 		judgeCalls: &calls,
 		judgeUsage: &usage,
 	}
+
 	checks := g.criteria(t.Context(), []string{"polite", "detailed"})
+
 	assert.Equal(t, []Check{
 		{Kind: kindCriteria, Name: "polite", Passed: true, Reason: "friendly"},
 		{Kind: kindCriteria, Name: "detailed", Reason: "too short"},
 	}, checks)
 	assert.Equal(t, 1, calls)
 	assert.Equal(t, agent.Usage{InputTokens: 7, OutputTokens: 3, Cost: new(float64)}, usage)
+
 	data, err := os.ReadFile(prompt)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"input":"hi","args":["a b"],"response":"hello","tools":null,"criteria":[{"id":1,"criterion":"polite"},{"id":2,"criterion":"detailed"}]}`, strings.TrimPrefix(string(data), batchInstruction))
@@ -105,7 +114,9 @@ func TestBatchJudgeInvalidVerdicts(t *testing.T) {
 				judgeCalls: &calls,
 				judgeUsage: &usage,
 			}
+
 			checks := g.criteria(t.Context(), []string{"one", "two"})
+
 			require.Len(t, checks, 2)
 			for _, check := range checks {
 				assert.False(t, check.Passed)
@@ -120,7 +131,9 @@ func TestBatchJudgeInvalidVerdicts(t *testing.T) {
 func TestJudgeCommandFailure(t *testing.T) {
 	var calls int
 	g := grader{judge: &agent.Config{Batch: true, Command: []string{"false"}}, judgeCalls: &calls}
+
 	checks := g.criteria(t.Context(), []string{"one"})
+
 	require.Len(t, checks, 1)
 	assert.Contains(t, checks[0].Error, "exit status")
 	assert.Equal(t, 1, calls)
@@ -151,7 +164,9 @@ judge:
     - '{config_dir}/evidence'`))
 	require.NoError(t, err)
 	assert.Equal(t, 3, c.PlannedJudgeCalls())
+
 	report := c.Run(t.Context(), nil)
+
 	runs, err := os.ReadFile(filepath.Join(dir, "runs"))
 	require.NoError(t, err)
 	assert.Equal(t, "ran\n", string(runs))
@@ -175,10 +190,13 @@ func TestRepeatedJudgeInvalidRound(t *testing.T) {
 judge:
   repeat: 2
   command: [sh, -c, 'if test -e "$1"; then echo oops; else touch "$1"; echo ''{"passed":true,"reason":"ok"}''; fi', judge, '{config_dir}/seen']`, "input: hi\nexpect: {criteria: [correct]}")
+
 	assert.Equal(t, StatusError, r.Status)
 	require.Len(t, r.Checks, 1)
 	assert.Contains(t, r.Checks[0].Error, "judge round 2")
+
 	s := summarize(1, []Result{r})
+
 	assert.Equal(t, 1, s.JudgeInconclusive)
 	assert.Zero(t, s.JudgeUnanimous+s.JudgeSplit+s.Failed)
 }
@@ -186,12 +204,14 @@ judge:
 func TestJudgeRepeatValidation(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "case.yaml", "input: hi\nexpect: {criteria: [correct]}")
+
 	for _, config := range []string{
 		"run: {command: [cat]}\njudge: {command: [cat], repeat: -1}",
 		"run: {command: [cat]}\njudge: {command: [cat], repeat: 0}",
 		"run: {command: [cat], repeat: 3}\njudge: {command: [cat]}",
 	} {
 		_, err := Load(write(t, dir, "campaign.yaml", "scenarios: [case.yaml]\n"+config))
+
 		require.ErrorContains(t, err, "repeat")
 	}
 }

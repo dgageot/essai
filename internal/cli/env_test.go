@@ -62,11 +62,16 @@ judge:
       grep -q '"response":"hi"'
       echo '{"passed":true,"reason":"ok"}'
 teardown: [[sh, -ec, 'test "$ESSAI_ROLE" = parent && test -z "${ESSAI_TEST_KEY:-}"']]`), 0o600))
+
 	commandOutput(t, "run", "--validate")
 	commandOutput(t, "list")
+
 	assert.NoFileExists(t, "invoked")
+
 	t.Setenv("ESSAI_TEST_VALUE", "resolved-from-parent")
+
 	attempts, run := saved(t, nil, "run")
+
 	assert.Len(t, attempts, 4)
 	assert.FileExists(t, "invoked")
 	assert.Equal(t, "parent", os.Getenv("ESSAI_ROLE"))
@@ -87,8 +92,10 @@ run:
   command: [touch, '{config_dir}/ran']
   env: {KEY: 'env://ESSAI_TEST_MISSING_7B99CA'}
 teardown: [[touch, '{config_dir}/cleaned']]`), 0o600))
+
 	commandOutput(t, "run", "--validate")
 	attempts, _ := saved(t, ErrExecution, "run")
+
 	require.Len(t, attempts, 1)
 	assert.Equal(t, eval.StatusError, attempts[0].Status)
 	assert.Contains(t, attempts[0].Error, "ESSAI_TEST_MISSING_7B99CA is not set")
