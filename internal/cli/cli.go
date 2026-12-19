@@ -110,7 +110,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 	}
 
 	progress := newProgress(diagnostics, c)
-	progress.printf("Results: %s\n", store.Dir)
+	progress.header(store.Dir)
 
 	enc := json.NewEncoder(out)
 	p := newTextPrinter(out)

@@ -18,6 +18,7 @@ import (
 type progress struct {
 	printer
 
+	campaign                              *eval.Campaign
 	started                               time.Time
 	active                                map[eval.Key]eval.Event
 	planned, done, failed, errors, reused int
@@ -27,14 +28,24 @@ type progress struct {
 }
 
 func newProgress(out io.Writer, c *eval.Campaign) *progress {
-	p := &progress{printer: newTextPrinter(out), started: time.Now(), planned: len(c.Scenarios) * c.Repeat, active: make(map[eval.Key]eval.Event)}
+	return &progress{
+		printer:  newTextPrinter(out),
+		campaign: c,
+		started:  time.Now(),
+		planned:  len(c.Scenarios) * c.Repeat,
+		active:   make(map[eval.Key]eval.Event),
+	}
+}
 
+func (p *progress) header(dir string) {
+	c := p.campaign
 	p.printf("Campaign %s: %d scenarios × %d, %d attempts, concurrency %d, timeout %s\n", c.Path, len(c.Scenarios), c.Repeat, p.planned, c.Concurrency, c.Timeout)
+
 	if c.Judge != nil {
 		p.printf("Judge: %s (batch: %t, repeat: %d, up to %d calls)\n", c.Judge.Command[0], c.Judge.Batch, c.Judge.Rounds(), c.PlannedJudgeCalls())
 	}
 
-	return p
+	p.printf("Results: %s\n", dir)
 }
 
 func (p *progress) record(r eval.Result) {
