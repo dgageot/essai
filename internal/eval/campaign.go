@@ -25,6 +25,9 @@ const DefaultResults = ".essai/results"
 
 const defaultTimeout = 5 * time.Minute
 
+// Source returns the original campaign YAML. Callers must not modify it.
+func (c *Campaign) Source() []byte { return c.source }
+
 // Load reads a campaign and the scenarios that it selects.
 // It validates everything, so that a campaign fails before it runs any command.
 func Load(path string) (*Campaign, error) {
@@ -65,12 +68,14 @@ type openDir func(dir string) (fs.FS, error)
 
 func load(open openDir, path, results string, o Overrides) (*Campaign, error) {
 	c := Campaign{Concurrency: 1}
-	if err := open.readYAML(path, &c); err != nil {
+	source, err := open.readYAML(path, &c)
+	if err != nil {
 		return nil, fmt.Errorf("campaign %s: %w", path, err)
 	}
 
 	dir := filepath.Dir(path)
 	c.Path = path
+	c.source = source
 
 	if c.Results == "" {
 		c.Results = results

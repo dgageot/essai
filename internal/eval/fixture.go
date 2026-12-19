@@ -34,6 +34,10 @@ func (open openDir) fixture(f Fixture) (fs.FS, error) {
 	return files, nil
 }
 
+// FixtureFS returns the same tree used to populate each workspace, or nil
+// when the scenario has no fixture.
+func (s Scenario) FixtureFS() fs.FS { return s.fixtureFS }
+
 func (s Scenario) copyFixture(dir string) error {
 	if s.fixtureFS == nil {
 		return nil

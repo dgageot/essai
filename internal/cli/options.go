@@ -221,7 +221,8 @@ func (o *options) openRun(cmd *cobra.Command, args []string) error {
 		return inspect(cmd.Context(), cmd.OutOrStdout(), previous, *o)
 	}
 
-	c, err := previous.Campaign(cmd.Context())
+	m := previous.Metadata()
+	c, err := eval.LoadWithOverrides(m.Campaign, m.Overrides)
 	if err != nil {
 		return err
 	}

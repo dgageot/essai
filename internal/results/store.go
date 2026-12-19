@@ -21,10 +21,22 @@ import (
 
 const version = 1
 
-func Create(ctx context.Context, c *eval.Campaign, parent string) (*Store, error) {
+// Create verifies recovery against the same fingerprints it will save.
+// Reject changed inputs before creating any directory or replaying attempts.
+func Create(ctx context.Context, c *eval.Campaign, previous *Store) (*Store, error) {
 	fingerprint, scenarios, err := fingerprints(ctx, c)
 	if err != nil {
 		return nil, err
+	}
+
+	var parent string
+	if previous != nil {
+		m := previous.meta
+		if fingerprint != m.Fingerprint || c.Repeat != m.Repeat || c.Concurrency != m.Concurrency {
+			return nil, errors.New("campaign, scenarios or fixtures changed since the original run")
+		}
+
+		parent = previous.Dir
 	}
 
 	if err := os.MkdirAll(c.Results, 0o700); err != nil {
@@ -55,27 +67,23 @@ func Create(ctx context.Context, c *eval.Campaign, parent string) (*Store, error
 	}
 
 	s := &Store{Dir: dir, meta: meta, lock: flock.New(filepath.Join(dir, ".lock"))}
-	if err := s.init(); err != nil {
+	if err := s.init(c.Source()); err != nil {
 		return nil, errors.Join(err, s.close(), os.RemoveAll(dir))
 	}
 
 	return s, nil
 }
 
-func (s *Store) init() error {
+func (s *Store) init(data []byte) error {
 	if err := s.lock.Lock(); err != nil {
 		return err
 	}
 
-	data, err := os.ReadFile(s.meta.Campaign)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(s.Dir, "campaign.yaml"), data, 0o600); err != nil {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(s.Dir, "campaign.yaml"), data, 0o600); err != nil { //nolint:gosec // G703: new private run directory and a fixed filename.
-		return err
-	}
-
+	var err error
 	s.log, err = os.OpenFile(filepath.Join(s.Dir, "results.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -173,24 +181,6 @@ func Open(dir string) (*Store, error) {
 	}
 
 	return s, nil
-}
-
-func (s *Store) Campaign(ctx context.Context) (*eval.Campaign, error) {
-	c, err := eval.LoadWithOverrides(s.meta.Campaign, s.meta.Overrides)
-	if err != nil {
-		return nil, err
-	}
-
-	fingerprint, _, err := fingerprints(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-
-	if fingerprint != s.meta.Fingerprint || c.Repeat != s.meta.Repeat || c.Concurrency != s.meta.Concurrency {
-		return nil, errors.New("campaign, scenarios or fixtures changed since the original run")
-	}
-
-	return c, nil
 }
 
 // Replay visits the saved attempts that a new run keeps. Resume keeps every

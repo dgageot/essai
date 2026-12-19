@@ -29,7 +29,7 @@ func testCampaign(t *testing.T) *eval.Campaign {
 
 func TestLiveRunAndCrashRecovery(t *testing.T) {
 	c := testCampaign(t)
-	s, err := Create(t.Context(), c, "")
+	s, err := Create(t.Context(), c, nil)
 	require.NoError(t, err)
 
 	_, err = Open(s.Dir)
@@ -56,22 +56,30 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 	for _, file := range []string{"campaign.yaml", "case.yaml", "fixture/data"} {
 		t.Run(file, func(t *testing.T) {
 			c := testCampaign(t)
-			s, err := Create(t.Context(), c, "")
+			s, err := Create(t.Context(), c, nil)
 			require.NoError(t, err)
 			require.NoError(t, s.Finish(eval.Summary{}))
 
-			_, err = s.Campaign(t.Context())
+			next, err := Create(t.Context(), c, s)
 
 			require.NoError(t, err)
+			assert.Equal(t, s.Dir, next.meta.Parent)
+			require.NoError(t, next.Finish(eval.Summary{}))
 
 			path := filepath.Join(filepath.Dir(c.Path), file)
 			original, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, append(original, []byte("\n# changed")...), 0o600))
 
-			_, err = s.Campaign(t.Context())
+			changed, err := eval.Load(c.Path)
+			require.NoError(t, err)
+
+			_, err = Create(t.Context(), changed, s)
 
 			require.ErrorContains(t, err, "changed")
+			runs, err := os.ReadDir(c.Results)
+			require.NoError(t, err)
+			assert.Len(t, runs, 2)
 		})
 	}
 }
@@ -85,7 +93,7 @@ func TestRejectDamagedLogs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testCampaign(t)
-			s, err := Create(t.Context(), c, "")
+			s, err := Create(t.Context(), c, nil)
 			require.NoError(t, err)
 			require.NoError(t, s.Append(eval.Result{Scenario: "case", Attempt: 1, Status: eval.StatusPass}))
 			_, err = s.log.WriteString(tc.extra)
@@ -109,7 +117,7 @@ func TestCompareSkipsChangedAndInconclusive(t *testing.T) {
 	save := func(broken bool) string {
 		campaign, err := eval.Load(c.Path)
 		require.NoError(t, err)
-		store, err := Create(t.Context(), campaign, "")
+		store, err := Create(t.Context(), campaign, nil)
 		require.NoError(t, err)
 		summary := eval.Summary{Complete: true, Runs: 3, Planned: 3}
 		for _, item := range campaign.Scenarios {
@@ -138,4 +146,19 @@ func TestCompareSkipsChangedAndInconclusive(t *testing.T) {
 	assert.Contains(t, comparison.Details, "broken: inconclusive (execution errors)")
 	assert.Equal(t, 1, comparison.Matched)
 	assert.Equal(t, 1, comparison.Unchanged)
+}
+
+func TestCreateSavesLoadedYAML(t *testing.T) {
+	c := testCampaign(t)
+	original, err := os.ReadFile(c.Path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(c.Path, []byte("changed after loading"), 0o600))
+
+	s, err := Create(t.Context(), c, nil)
+
+	require.NoError(t, err)
+	require.NoError(t, s.Finish(eval.Summary{}))
+	saved, err := os.ReadFile(filepath.Join(s.Dir, "campaign.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, original, saved)
 }

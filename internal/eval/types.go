@@ -38,6 +38,8 @@ type Campaign struct {
 	Selectors []string `yaml:"scenarios"`
 	// Scenarios are the selected scenarios, in the order of the selectors.
 	Scenarios []Scenario `yaml:"-"`
+
+	source []byte // Original YAML, saved verbatim with the run.
 }
 
 // Limits stop new work. Duration also cancels active commands.
@@ -81,6 +83,7 @@ type Scenario struct {
 	Fixture Fixture      `yaml:"fixture"`
 	Expect  Expectations `yaml:"expect"`
 
+	yamlHash  string
 	fixtureFS fs.FS // nil for an empty workspace.
 }
 

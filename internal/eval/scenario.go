@@ -11,17 +11,23 @@ import (
 	"strings"
 
 	"essai/internal/agent"
+	"essai/internal/fingerprint"
 	"essai/internal/workspace"
 )
+
+// YAMLHash identifies the exact bytes decoded for this scenario.
+func (s Scenario) YAMLHash() string { return s.yamlHash }
 
 // loadScenario reads one scenario before campaign filtering and validation.
 // The name defaults to the file name. Paths are relative to the file.
 func (open openDir) loadScenario(path string) (Scenario, error) {
 	var s Scenario
-	if err := open.readYAML(path, &s); err != nil {
+	source, err := open.readYAML(path, &s)
+	if err != nil {
 		return Scenario{}, err
 	}
 
+	s.yamlHash = fingerprint.Bytes(source)
 	dir := filepath.Dir(path)
 	s.Name = cmp.Or(s.Name, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	s.Fixture = s.Fixture.resolve(dir)

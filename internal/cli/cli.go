@@ -104,12 +104,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 		defer func() { err = errors.Join(err, ordered.close()) }()
 	}
 
-	var parent string
-	if previous != nil {
-		parent = previous.Dir
-	}
-
-	store, err := results.Create(ctx, c, parent)
+	store, err := results.Create(ctx, c, previous)
 	if err != nil {
 		return fmt.Errorf("create results: %w", err)
 	}
