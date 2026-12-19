@@ -21,10 +21,10 @@ type testCase struct {
 	Error   *string  `xml:"error,omitempty"`
 }
 
-// junit streams the finished log, so suite counts are known without retaining
+// writeJUnit streams the finished log, so suite counts are known without retaining
 // all responses in memory. A campaign stop is a separate infrastructure error.
-func junit(ctx context.Context, out io.Writer, run *results.Reader, s eval.Summary) error {
-	name := run.Metadata().ID
+func writeJUnit(ctx context.Context, out io.Writer, run *results.Run) error {
+	s := run.Summary
 	tests, executionErrors := s.Runs, s.Errors
 
 	if !s.Complete {
@@ -37,7 +37,7 @@ func junit(ctx context.Context, out io.Writer, run *results.Reader, s eval.Summa
 		start.Attr = append(start.Attr, xml.Attr{Name: xml.Name{Local: key}, Value: fmt.Sprint(value)})
 	}
 
-	attr("name", name)
+	attr("name", run.Metadata().ID)
 	attr("tests", tests)
 	attr("failures", s.Failed)
 	attr("errors", executionErrors)
@@ -95,9 +95,10 @@ func cell(text string) string {
 	return strings.NewReplacer("|", "&#124;", "`", "&#96;", "[", "&#91;", "]", "&#93;", "*", "&#42;", "_", "&#95;").Replace(html.EscapeString(text))
 }
 
-func markdown(out io.Writer, id string, s eval.Summary) error {
+func writeMarkdown(out io.Writer, run *results.Run) error {
+	s := run.Summary
 	p := printer{w: out}
-	p.printf("## Essai: %s\n\n", cell(id))
+	p.printf("## Essai: %s\n\n", cell(run.Metadata().ID))
 
 	if !s.Complete {
 		p.printf("**Incomplete:** %s (%d not started)\n\n", cell(s.StopReason), s.NotStarted)

@@ -130,15 +130,18 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 	}
 
 	progress.clear()
+
+	// Finish reporting even when the campaign was canceled.
+	ctx = context.WithoutCancel(ctx)
 	s := run.Summary
 
 	switch c.Output {
 	case eval.OutputJSON:
-		err = errors.Join(err, writeJSON(context.WithoutCancel(ctx), out, run.Reader, s))
+		err = errors.Join(err, writeJSON(ctx, out, run))
 	case eval.OutputJUnit:
-		err = errors.Join(err, junit(context.WithoutCancel(ctx), out, run.Reader, s))
+		err = errors.Join(err, writeJUnit(ctx, out, run))
 	case eval.OutputMarkdown:
-		err = errors.Join(err, markdown(out, run.Metadata().ID, s))
+		err = errors.Join(err, writeMarkdown(out, run))
 	case eval.OutputText:
 		p.summary(s)
 		err = errors.Join(err, p.err)

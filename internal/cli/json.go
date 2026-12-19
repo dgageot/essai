@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"io"
 
-	"essai/internal/eval"
 	"essai/internal/results"
 )
 
 // writeJSON streams the saved records without re-encoding their contents.
-func writeJSON(ctx context.Context, out io.Writer, run *results.Reader, s eval.Summary) error {
+func writeJSON(ctx context.Context, out io.Writer, run *results.Run) error {
 	const header = `{"results":[`
 	prefix := header
-	err := run.VisitOrderedJSON(ctx, s.Scenarios, func(record *io.SectionReader) error {
+	err := run.VisitOrderedJSON(ctx, run.Summary.Scenarios, func(record *io.SectionReader) error {
 		if _, err := io.WriteString(out, prefix); err != nil {
 			return err
 		}
@@ -36,7 +35,7 @@ func writeJSON(ctx context.Context, out io.Writer, run *results.Reader, s eval.S
 		return p.err
 	}
 
-	if err := json.NewEncoder(out).Encode(s); err != nil {
+	if err := json.NewEncoder(out).Encode(run.Summary); err != nil {
 		return err
 	}
 

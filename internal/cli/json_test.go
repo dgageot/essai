@@ -20,15 +20,16 @@ func TestJSONUsesSavedRecordsInCampaignOrder(t *testing.T) {
 	first := `{"scenario":"z","attempt":1,"status":"pass","response":"` + strings.Repeat("é", 40000) + `"}`
 	third := `{"scenario":"z","attempt":3,"status":"error","interrupted":true}`
 	last := `{"scenario":"a","attempt":1,"status":"pass","extra":"preserve me"}`
-	run, err := results.OpenFS(fstest.MapFS{
+	reader, err := results.OpenFS(fstest.MapFS{
 		"metadata.json": {Data: []byte(`{"version":1,"status":"interrupted","scenarios":{"a":"x","z":"y"},"repeat":3,"planned_attempts":6}`)},
 		"results.jsonl": {Data: []byte(third + "\n" + first + "\n" + last + "\n")},
 	})
 	require.NoError(t, err)
 	summary := eval.Summary{Runs: 3, Scenarios: []eval.ScenarioSummary{{Name: "z"}, {Name: "a"}}}
+	run := &results.Run{Reader: reader, Summary: summary}
 	var out bytes.Buffer
 
-	err = writeJSON(t.Context(), &out, run, summary)
+	err = writeJSON(t.Context(), &out, run)
 
 	require.NoError(t, err)
 	var report struct {
@@ -41,14 +42,15 @@ func TestJSONUsesSavedRecordsInCampaignOrder(t *testing.T) {
 }
 
 func TestJSONWithoutAttempts(t *testing.T) {
-	run, err := results.OpenFS(fstest.MapFS{
+	reader, err := results.OpenFS(fstest.MapFS{
 		"metadata.json": {Data: []byte(`{"version":1,"status":"interrupted","scenarios":{"a":"x"},"repeat":1,"planned_attempts":1}`)},
 		"results.jsonl": {},
 	})
 	require.NoError(t, err)
+	run := &results.Run{Reader: reader, Summary: eval.Summary{NotStarted: 1}}
 	var out bytes.Buffer
 
-	err = writeJSON(t.Context(), &out, run, eval.Summary{NotStarted: 1})
+	err = writeJSON(t.Context(), &out, run)
 
 	require.NoError(t, err)
 	var report eval.Report
@@ -58,29 +60,32 @@ func TestJSONWithoutAttempts(t *testing.T) {
 }
 
 func TestJSONRejectsDamagedLogBeforeWriting(t *testing.T) {
-	run, err := results.OpenFS(fstest.MapFS{
+	reader, err := results.OpenFS(fstest.MapFS{
 		"metadata.json": {Data: []byte(`{"version":1,"status":"interrupted","scenarios":{"a":"x"},"repeat":2,"planned_attempts":2}`)},
 		"results.jsonl": {Data: []byte(`{"scenario":"a","attempt":1,"status":"pass"}` + "\n{")},
 	})
 	require.NoError(t, err)
+	summary := eval.Summary{Scenarios: []eval.ScenarioSummary{{Name: "a"}}}
+	run := &results.Run{Reader: reader, Summary: summary}
 	var out bytes.Buffer
 
-	err = writeJSON(t.Context(), &out, run, eval.Summary{Scenarios: []eval.ScenarioSummary{{Name: "a"}}})
+	err = writeJSON(t.Context(), &out, run)
 
 	require.ErrorContains(t, err, "truncated result at line 2")
 	assert.Empty(t, out.String())
 }
 
 func TestJSONWriteError(t *testing.T) {
-	run, err := results.OpenFS(fstest.MapFS{
+	reader, err := results.OpenFS(fstest.MapFS{
 		"metadata.json": {Data: []byte(`{"version":1,"status":"completed","scenarios":{"a":"x"},"repeat":1,"planned_attempts":1}`)},
 		"results.jsonl": {Data: []byte(`{"scenario":"a","attempt":1,"status":"pass"}` + "\n")},
 	})
 	require.NoError(t, err)
 	summary := eval.Summary{Scenarios: []eval.ScenarioSummary{{Name: "a"}}}
+	run := &results.Run{Reader: reader, Summary: summary}
 	writer := &limitedWriter{remaining: len(`{"results":[`)}
 
-	err = writeJSON(t.Context(), writer, run, summary)
+	err = writeJSON(t.Context(), writer, run)
 
 	require.ErrorIs(t, err, io.ErrShortWrite)
 }
