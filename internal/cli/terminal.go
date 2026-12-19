@@ -19,7 +19,7 @@ type terminal struct {
 	width       int
 }
 
-func terminalFor(out io.Writer) terminal {
+func newTerminal(out io.Writer) terminal {
 	file, ok := out.(*os.File)
 	if !ok || os.Getenv("CI") != "" || os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(file.Fd())) {
 		return terminal{}
@@ -29,8 +29,8 @@ func terminalFor(out io.Writer) terminal {
 	return terminal{interactive: true, color: os.Getenv("NO_COLOR") == "", width: width}
 }
 
-func textPrinter(out io.Writer) printer {
-	return printer{w: out, terminal: terminalFor(out)}
+func newTextPrinter(out io.Writer) printer {
+	return printer{w: out, terminal: newTerminal(out)}
 }
 
 func (t terminal) label(status eval.Status, text string) string {

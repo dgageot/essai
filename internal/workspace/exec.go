@@ -35,8 +35,8 @@ func ValidateCommand(command []string) error {
 	return nil
 }
 
-// Local returns an Exec that runs commands on this computer, in dir.
-func Local(dir string) Exec {
+// NewLocal returns an Exec that runs commands on this computer, in dir.
+func NewLocal(dir string) Exec {
 	return func(ctx context.Context, command []string, stdin string, env ...string) (string, error) {
 		return run(ctx, dir, command, stdin, env...)
 	}

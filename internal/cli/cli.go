@@ -60,7 +60,7 @@ func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Wri
 }
 
 func plan(out io.Writer, c *eval.Campaign, list bool) error {
-	p := textPrinter(out)
+	p := newTextPrinter(out)
 	var rows [][]string
 	var fixtures, checks int
 
@@ -104,7 +104,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 		defer func() { err = errors.Join(err, ordered.close()) }()
 	}
 
-	store, err := results.Create(ctx, c, previous)
+	store, err := results.New(ctx, c, previous)
 	if err != nil {
 		return fmt.Errorf("create results: %w", err)
 	}
@@ -113,7 +113,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 	progress.printf("Results: %s\n", store.Dir)
 
 	enc := json.NewEncoder(out)
-	p := textPrinter(out)
+	p := newTextPrinter(out)
 
 	publish := func(r eval.Result) error {
 		if err := store.Append(r); err != nil {

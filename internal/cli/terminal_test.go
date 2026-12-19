@@ -27,7 +27,7 @@ func TestStatusColors(t *testing.T) {
 
 func TestReportWithoutColor(t *testing.T) {
 	var buf bytes.Buffer
-	p := textPrinter(&buf)
+	p := newTextPrinter(&buf)
 
 	p.result(eval.Result{Status: eval.StatusFail, Scenario: "one", Attempt: 1})
 	p.summary(eval.Summary{Failed: 1, Runs: 1})

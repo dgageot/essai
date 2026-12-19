@@ -40,14 +40,14 @@ func TestTimeout(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 
-	_, err := Local(t.TempDir())(ctx, []string{"sh", "-c", "sleep 30; echo done"}, "")
+	_, err := NewLocal(t.TempDir())(ctx, []string{"sh", "-c", "sleep 30; echo done"}, "")
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
 func TestStdoutLimit(t *testing.T) {
-	run := Local(t.TempDir())
+	run := NewLocal(t.TempDir())
 
 	out, err := run(t.Context(), []string{"head", "-c", strconv.Itoa(maxStdout), "/dev/zero"}, "")
 
@@ -62,7 +62,7 @@ func TestStdoutLimit(t *testing.T) {
 func TestStderrIsTruncated(t *testing.T) {
 	script := "head -c 10000 /dev/zero | tr '\\0' z >&2; exit 3"
 
-	_, err := Local(t.TempDir())(t.Context(), []string{"sh", "-c", script}, "")
+	_, err := NewLocal(t.TempDir())(t.Context(), []string{"sh", "-c", script}, "")
 
 	require.ErrorContains(t, err, "exit status 3")
 	assert.Equal(t, maxStderr, strings.Count(err.Error(), "z"))

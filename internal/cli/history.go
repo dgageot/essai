@@ -28,7 +28,7 @@ func history(out io.Writer, root string) error {
 		return err
 	}
 
-	p := textPrinter(out)
+	p := newTextPrinter(out)
 	rows := make([][]string, 0, len(runs))
 
 	for _, m := range runs {
@@ -55,7 +55,7 @@ func inspect(ctx context.Context, out io.Writer, run *results.Reader, o options)
 		}
 	}
 
-	p := textPrinter(out)
+	p := newTextPrinter(out)
 	p.printf("Run: %s (%s)\nCampaign: %s\nStarted: %s, repeat %d, concurrency %d\n", m.ID, m.Status, m.Campaign, m.Started.Format(time.RFC3339), m.Repeat, m.Concurrency)
 
 	s, err := run.Summary()

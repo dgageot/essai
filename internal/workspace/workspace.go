@@ -24,7 +24,7 @@ func With(ctx context.Context, exec Exec, fn func(Workspace) error) (err error) 
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 
 	if exec == nil {
-		exec = Local(dir)
+		exec = NewLocal(dir)
 	}
 
 	name := "essai-" + strings.ToLower(rand.Text())

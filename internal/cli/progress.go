@@ -27,7 +27,7 @@ type progress struct {
 }
 
 func newProgress(out io.Writer, c *eval.Campaign) *progress {
-	p := &progress{printer: textPrinter(out), started: time.Now(), planned: len(c.Scenarios) * c.Repeat, active: make(map[eval.Key]eval.Event)}
+	p := &progress{printer: newTextPrinter(out), started: time.Now(), planned: len(c.Scenarios) * c.Repeat, active: make(map[eval.Key]eval.Event)}
 
 	p.printf("Campaign %s: %d scenarios × %d, %d attempts, concurrency %d, timeout %s\n", c.Path, len(c.Scenarios), c.Repeat, p.planned, c.Concurrency, c.Timeout)
 	if c.Judge != nil {

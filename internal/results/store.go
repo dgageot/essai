@@ -18,9 +18,9 @@ import (
 
 const version = 1
 
-// Create verifies recovery against the same fingerprints it will save.
-// Reject changed inputs before creating any directory or replaying attempts.
-func Create(ctx context.Context, c *eval.Campaign, previous *Reader) (*Store, error) {
+// New creates a store for a run. When resuming or retrying, it checks the
+// fingerprints it will save against the previous run before creating any files.
+func New(ctx context.Context, c *eval.Campaign, previous *Reader) (*Store, error) {
 	fingerprint, scenarios, err := fingerprints(ctx, c)
 	if err != nil {
 		return nil, err

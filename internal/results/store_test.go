@@ -30,7 +30,7 @@ func testCampaign(t *testing.T) *eval.Campaign {
 
 func TestLiveRunAndCrashRecovery(t *testing.T) {
 	c := testCampaign(t)
-	s, err := Create(t.Context(), c, nil)
+	s, err := New(t.Context(), c, nil)
 	require.NoError(t, err)
 
 	_, err = Open(s.Dir)
@@ -57,13 +57,13 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 	for _, file := range []string{"campaign.yaml", "case.yaml", "fixture/data"} {
 		t.Run(file, func(t *testing.T) {
 			c := testCampaign(t)
-			s, err := Create(t.Context(), c, nil)
+			s, err := New(t.Context(), c, nil)
 			require.NoError(t, err)
 			require.NoError(t, s.Finish(eval.Summary{}))
 			previous, err := Open(s.Dir)
 			require.NoError(t, err)
 
-			next, err := Create(t.Context(), c, previous)
+			next, err := New(t.Context(), c, previous)
 
 			require.NoError(t, err)
 			assert.Equal(t, s.Dir, next.meta.Parent)
@@ -77,7 +77,7 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 			changed, err := eval.Load(c.Path)
 			require.NoError(t, err)
 
-			_, err = Create(t.Context(), changed, previous)
+			_, err = New(t.Context(), changed, previous)
 
 			require.ErrorContains(t, err, "changed")
 			runs, err := os.ReadDir(c.Results)
@@ -87,13 +87,13 @@ func TestRefuseIncompatibleResume(t *testing.T) {
 	}
 }
 
-func TestCreateSavesLoadedYAML(t *testing.T) {
+func TestNewSavesLoadedYAML(t *testing.T) {
 	c := testCampaign(t)
 	original, err := os.ReadFile(c.Path)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(c.Path, []byte("changed after loading"), 0o600))
 
-	s, err := Create(t.Context(), c, nil)
+	s, err := New(t.Context(), c, nil)
 
 	require.NoError(t, err)
 	require.NoError(t, s.Finish(eval.Summary{}))
@@ -102,9 +102,9 @@ func TestCreateSavesLoadedYAML(t *testing.T) {
 	assert.Equal(t, original, saved)
 }
 
-func TestCreateFromSnapshot(t *testing.T) {
+func TestNewFromSnapshot(t *testing.T) {
 	c := testCampaign(t)
-	original, err := Create(t.Context(), c, nil)
+	original, err := New(t.Context(), c, nil)
 	require.NoError(t, err)
 	require.NoError(t, original.Finish(eval.Summary{}))
 	data, err := os.ReadFile(filepath.Join(original.Dir, "metadata.json"))
@@ -113,7 +113,7 @@ func TestCreateFromSnapshot(t *testing.T) {
 	previous, err := OpenFS(fstest.MapFS{"metadata.json": {Data: data}})
 	require.NoError(t, err)
 
-	next, err := Create(t.Context(), c, previous)
+	next, err := New(t.Context(), c, previous)
 
 	require.NoError(t, err)
 	require.NoError(t, next.Finish(eval.Summary{}))

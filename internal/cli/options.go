@@ -34,13 +34,13 @@ func newCommand() *cobra.Command {
 	})
 
 	root.AddCommand(
-		campaignCommand("run", "Run a campaign (default: essai.yaml)"),
-		campaignCommand("list", "List selected scenarios"),
-		savedCommand("history", "List saved runs, newest first", cobra.NoArgs),
-		savedCommand("inspect [run]", "Show attempts (default: latest)", cobra.MaximumNArgs(1)),
-		savedCommand("resume <run>", "Run the unfinished attempts", cobra.ExactArgs(1)),
-		savedCommand("retry <run>", "Resume and retry execution errors", cobra.ExactArgs(1)),
-		savedCommand("compare <baseline> <candidate>", "Compare matching scenarios", cobra.ExactArgs(2)),
+		newCampaignCommand("run", "Run a campaign (default: essai.yaml)"),
+		newCampaignCommand("list", "List selected scenarios"),
+		newSavedCommand("history", "List saved runs, newest first", cobra.NoArgs),
+		newSavedCommand("inspect [run]", "Show attempts (default: latest)", cobra.MaximumNArgs(1)),
+		newSavedCommand("resume <run>", "Run the unfinished attempts", cobra.ExactArgs(1)),
+		newSavedCommand("retry <run>", "Resume and retry execution errors", cobra.ExactArgs(1)),
+		newSavedCommand("compare <baseline> <candidate>", "Compare matching scenarios", cobra.ExactArgs(2)),
 	)
 
 	return root
@@ -118,7 +118,7 @@ func positive(dst *int) func(string) error {
 	}
 }
 
-func campaignCommand(name, short string) *cobra.Command {
+func newCampaignCommand(name, short string) *cobra.Command {
 	var o options
 	cmd := &cobra.Command{
 		Use: name + " [campaign.yaml]", Short: short, Args: arguments(cobra.MaximumNArgs(1)),
@@ -163,7 +163,7 @@ func campaignCommand(name, short string) *cobra.Command {
 	return cmd
 }
 
-func savedCommand(use, short string, check cobra.PositionalArgs) *cobra.Command {
+func newSavedCommand(use, short string, check cobra.PositionalArgs) *cobra.Command {
 	var o options
 	cmd := &cobra.Command{Use: use, Short: short, Args: arguments(check)}
 	f := cmd.Flags()

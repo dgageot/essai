@@ -15,7 +15,7 @@ import (
 // FormatError renders diagnostics only at the point of display. Never echo
 // YAML source into redirected stderr or CI logs.
 func FormatError(out io.Writer, err error) string {
-	t := terminalFor(out)
+	t := newTerminal(out)
 
 	if input, ok := errors.AsType[*eval.YAMLError](err); ok {
 		return yamlDiagnostic(input, t.interactive, t.color)

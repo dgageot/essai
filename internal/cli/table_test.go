@@ -45,7 +45,7 @@ func TestNarrowTablePreservesValues(t *testing.T) {
 
 func TestRedirectedTable(t *testing.T) {
 	var buf bytes.Buffer
-	p := textPrinter(&buf)
+	p := newTextPrinter(&buf)
 
 	p.table([]string{"RUN", "STATUS"}, [][]string{{"one", "running"}})
 

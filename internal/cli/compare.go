@@ -32,7 +32,7 @@ func compare(ctx context.Context, out io.Writer, o options, args []string) error
 
 	p := printer{w: out}
 	if !md {
-		p = textPrinter(out)
+		p = newTextPrinter(out)
 	}
 
 	headers := []string{"Metric", "Baseline", "Candidate", "Delta"}
