@@ -213,6 +213,11 @@ vault; use a sandbox or a separate identity for untrusted workloads.
 
 ## Reports and saved runs
 
+Terminal reports use green for passes, yellow for failed checks and red for
+execution errors. Set `NO_COLOR=1` to disable colors. Redirected streams,
+CI and `TERM=dumb` use plain text. YAML diagnostics show the offending line
+only on an interactive terminal. Structured reports never add terminal styles.
+
 Progress goes to stderr. Set `output` in YAML or override it with `run --format`
 to choose what goes to stdout:
 

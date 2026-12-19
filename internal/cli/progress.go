@@ -4,12 +4,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
-	"golang.org/x/term"
+	"github.com/charmbracelet/x/ansi"
 
 	"essai/internal/eval"
 )
@@ -24,15 +23,11 @@ type progress struct {
 	planned, done, failed, errors, reused int
 	cost                                  float64
 	known                                 bool
-	width, rows                           int
+	rows                                  int
 }
 
 func newProgress(out io.Writer, c *eval.Campaign) *progress {
-	p := &progress{printer: printer{w: out}, started: time.Now(), planned: len(c.Scenarios) * c.Repeat, active: make(map[eval.Key]eval.Event)}
-
-	if file, ok := out.(*os.File); ok && os.Getenv("CI") == "" && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(file.Fd())) {
-		p.width, _, _ = term.GetSize(int(file.Fd()))
-	}
+	p := &progress{printer: textPrinter(out), started: time.Now(), planned: len(c.Scenarios) * c.Repeat, active: make(map[eval.Key]eval.Event)}
 
 	p.printf("Campaign %s: %d scenarios × %d, %d attempts, concurrency %d, timeout %s\n", c.Path, len(c.Scenarios), c.Repeat, p.planned, c.Concurrency, c.Timeout)
 	if c.Judge != nil {
@@ -80,21 +75,13 @@ func (p *progress) event(e eval.Event) {
 
 func (p *progress) clear() {
 	if p.rows > 0 {
-		p.printf("\033[%dA\033[J", p.rows)
+		p.printf("%s%s", ansi.CursorUp(p.rows), ansi.EraseScreenBelow)
 		p.rows = 0
 	}
 }
 
 func (p *progress) line(text string) {
-	text = strings.Map(func(r rune) rune {
-		if r < 32 || r == 127 {
-			return ' '
-		}
-
-		return r
-	}, text)
-
-	p.printf("%.*s\n", max(1, p.width-1), text)
+	p.printf("%s\n", ansi.Truncate(text, max(1, p.width-1), ""))
 	p.rows++
 }
 
@@ -116,12 +103,14 @@ func (p *progress) draw() {
 	}
 
 	p.line(status)
-	p.line(fmt.Sprintf("%d passed, %d failed, %d errors, %d active", p.done-p.failed-p.errors, p.failed, p.errors, len(p.active)))
+	passed := p.done - p.failed - p.errors
+	p.line(fmt.Sprintf("%d %s, %d %s, %d %s, %d active", passed, p.countLabel(eval.StatusPass, passed, "passed"),
+		p.failed, p.countLabel(eval.StatusFail, p.failed, "failed"), p.errors, p.countLabel(eval.StatusError, p.errors, "errors"), len(p.active)))
 
 	active := slices.Collect(maps.Values(p.active))
 	slices.SortFunc(active, func(a, b eval.Event) int { return a.Time.Compare(b.Time) })
 
 	for _, job := range active[:min(8, len(active))] {
-		p.line(fmt.Sprintf("  %-10s %6s  %s #%d", job.Phase, time.Since(job.Time).Round(time.Second), job.Scenario, job.Attempt))
+		p.line(fmt.Sprintf("  %-10s %6s  %s #%d", job.Phase, time.Since(job.Time).Round(time.Second), strings.Map(printable, job.Scenario), job.Attempt))
 	}
 }

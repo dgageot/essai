@@ -15,6 +15,8 @@ import (
 // printer writes the text report. It keeps the first write error,
 // so that callers check for errors once, at the end.
 type printer struct {
+	terminal
+
 	w   io.Writer
 	err error
 }
@@ -27,7 +29,7 @@ func (p *printer) printf(format string, args ...any) {
 
 // result prints one attempt, and the checks that did not pass.
 func (p *printer) result(r eval.Result) {
-	p.printf("%-5s %s #%d (%dms)\n", strings.ToUpper(string(r.Status)), r.Scenario, r.Attempt, r.DurationMS)
+	p.printf("%s %s #%d (%dms)\n", p.label(r.Status, fmt.Sprintf("%-5s", strings.ToUpper(string(r.Status)))), r.Scenario, r.Attempt, r.DurationMS)
 
 	if r.Error != "" {
 		p.printf("  %s\n", r.Error)
@@ -57,10 +59,11 @@ func (p *printer) summary(s eval.Summary) {
 	}
 
 	if !s.Complete {
-		p.printf("INCOMPLETE: %d/%d started, %d interrupted, %d not started\n", s.Runs, s.Planned, s.Interrupted, s.NotStarted)
+		p.printf("%s: %d/%d started, %d interrupted, %d not started\n", p.label(eval.StatusError, "INCOMPLETE"), s.Runs, s.Planned, s.Interrupted, s.NotStarted)
 	}
 
-	p.printf("%d/%d passed, %d failed, %d errors, %d/%d checks", s.Passed, s.Runs, s.Failed, s.Errors, s.ChecksPassed, s.Checks)
+	p.printf("%d/%d %s, %d %s, %d %s, %d/%d checks", s.Passed, s.Runs, p.countLabel(eval.StatusPass, s.Passed, "passed"),
+		s.Failed, p.countLabel(eval.StatusFail, s.Failed, "failed"), s.Errors, p.countLabel(eval.StatusError, s.Errors, "errors"), s.ChecksPassed, s.Checks)
 
 	if s.MeanToolF1 != nil {
 		p.printf(", tool F1 %.1f%%", *s.MeanToolF1*100)

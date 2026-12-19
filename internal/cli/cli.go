@@ -119,7 +119,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 	progress.printf("Results: %s\n", store.Dir)
 
 	enc := json.NewEncoder(out)
-	p := printer{w: out}
+	p := textPrinter(out)
 
 	publish := func(r eval.Result) error {
 		if err := store.Append(r); err != nil {

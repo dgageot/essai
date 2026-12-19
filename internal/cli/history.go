@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -54,7 +53,7 @@ func inspect(ctx context.Context, out io.Writer, store *results.Store, o options
 		}
 	}
 
-	p := printer{w: out}
+	p := textPrinter(out)
 	p.printf("Run: %s (%s)\nCampaign: %s\nStarted: %s, repeat %d, concurrency %d\n", m.ID, m.Status, m.Campaign, m.Started.Format(time.RFC3339), m.Repeat, m.Concurrency)
 
 	s, err := store.Summary()
@@ -87,7 +86,7 @@ func inspect(ctx context.Context, out io.Writer, store *results.Store, o options
 			return nil
 		}
 
-		p.printf("\n%s %s #%d (%dms)\n", strings.ToUpper(string(r.Status)), r.Scenario, r.Attempt, r.DurationMS)
+		p.printf("\n%s %s #%d (%dms)\n", p.status(r.Status), r.Scenario, r.Attempt, r.DurationMS)
 		p.printf("  Input: %q\n  Response: %q\n", r.Input, r.Response)
 
 		if len(r.Args) > 0 {
@@ -99,11 +98,11 @@ func inspect(ctx context.Context, out io.Writer, store *results.Store, o options
 		}
 
 		for _, check := range r.Checks {
-			p.printf("  %s ", verdictLabel(check.Passed, check.Error))
+			p.printf("  %s ", p.verdictLabel(check.Passed, check.Error))
 			p.check(check)
 
 			for i, v := range check.Judgments {
-				p.printf("    Judge #%d %s: %s\n", i+1, verdictLabel(v.Passed, v.Error), cmp.Or(v.Error, v.Reason))
+				p.printf("    Judge #%d %s: %s\n", i+1, p.verdictLabel(v.Passed, v.Error), cmp.Or(v.Error, v.Reason))
 			}
 		}
 
@@ -139,13 +138,13 @@ func (p *printer) usage(label string, u agent.Usage) {
 	p.printf("\n")
 }
 
-func verdictLabel(passed bool, problem string) string {
+func (t terminal) verdictLabel(passed bool, problem string) string {
 	switch {
 	case problem != "":
-		return "ERROR"
+		return t.status(eval.StatusError)
 	case passed:
-		return "PASS"
+		return t.status(eval.StatusPass)
 	default:
-		return "FAIL"
+		return t.status(eval.StatusFail)
 	}
 }

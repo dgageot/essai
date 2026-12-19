@@ -32,6 +32,10 @@ func compare(ctx context.Context, out io.Writer, o options, args []string) error
 	}
 
 	p := printer{w: out}
+	if !md {
+		p = textPrinter(out)
+	}
+
 	rows := append([][4]string{{"Metric", "Baseline", "Candidate", "Delta"}}, c.Metrics...)
 
 	if md {
@@ -84,9 +88,9 @@ func compare(ctx context.Context, out io.Writer, o options, args []string) error
 
 	regression := o.gate && -c.Delta > o.maxRegression
 	if o.gate {
-		status := "PASS"
+		status := p.status(eval.StatusPass)
 		if regression {
-			status = "FAIL"
+			status = p.status(eval.StatusFail)
 		}
 
 		p.printf("\nRegression gate: %s (maximum pass-rate drop %.8g pp)\n", status, o.maxRegression*100)

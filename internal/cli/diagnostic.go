@@ -3,32 +3,29 @@ package cli
 import (
 	"errors"
 	"io"
-	"os"
 	"strings"
 
 	goccy "github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/token"
 	"go.yaml.in/yaml/v4"
-	"golang.org/x/term"
 
 	"essai/internal/eval"
 )
 
-func interactive(out io.Writer) bool {
-	file, ok := out.(*os.File)
-	return ok && os.Getenv("CI") == "" && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(file.Fd()))
-}
-
 // FormatError renders diagnostics only at the point of display. Never echo
 // YAML source into redirected stderr or CI logs.
 func FormatError(out io.Writer, err error) string {
+	t := terminalFor(out)
 	var input *eval.YAMLError
-	if !errors.As(err, &input) {
-		return err.Error()
+	if errors.As(err, &input) {
+		return yamlDiagnostic(input, t.interactive, t.color)
 	}
 
-	terminal := interactive(out)
-	return yamlDiagnostic(input, terminal, terminal && os.Getenv("NO_COLOR") == "")
+	if t.color {
+		return t.status(eval.StatusError) + ": " + err.Error()
+	}
+
+	return err.Error()
 }
 
 // Keep v4's strict decoding and scalar semantics. Use goccy's diagnostic
@@ -75,12 +72,4 @@ func yamlDiagnostic(input *eval.YAMLError, source, color bool) string {
 	}
 
 	return strings.Join(messages, "\n")
-}
-
-func printable(r rune) rune {
-	if r < 32 || r == 127 {
-		return ' '
-	}
-
-	return r
 }
