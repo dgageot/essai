@@ -6,6 +6,8 @@ tags:
 
 run:
   command: [tr, '{args}', a-z, A-Z]
+  env:
+    LC_ALL: C
 
 concurrency: 3
 repeat: 3
@@ -15,5 +17,6 @@ limits:
   errors: 3
   rate: 20
 
+# Override with --format junit for CI or --format markdown for a PR summary.
 output: jsonl
 results: ../.essai/results

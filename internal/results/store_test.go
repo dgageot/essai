@@ -1,7 +1,6 @@
 package results
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -117,9 +116,10 @@ func TestCompareSkipsChangedAndInconclusive(t *testing.T) {
 	a := save(false)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "fixture", "data"), []byte("changed"), 0o600))
 	b := save(true)
-	var out bytes.Buffer
-	require.NoError(t, Compare(t.Context(), &out, a, b))
-	assert.Contains(t, out.String(), "case: changed definition or fixture")
-	assert.Contains(t, out.String(), "broken: inconclusive")
-	assert.Contains(t, out.String(), "1 matched, 0 improved, 0 regressed, 1 unchanged")
+	comparison, err := Compare(t.Context(), a, b)
+	require.NoError(t, err)
+	assert.Contains(t, comparison.Details, "case: changed definition or fixture")
+	assert.Contains(t, comparison.Details, "broken: inconclusive (execution errors)")
+	assert.Equal(t, 1, comparison.Matched)
+	assert.Equal(t, 1, comparison.Unchanged)
 }

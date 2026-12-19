@@ -75,6 +75,7 @@ teardown:
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "run", filepath.Join(dir, "campaign.yaml"))
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), runAsCommand+"=1")
 	report, stdout, err := os.Pipe()
 	require.NoError(t, err)

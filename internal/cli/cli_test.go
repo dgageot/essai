@@ -20,6 +20,7 @@ import (
 func invoke(t *testing.T, action, config string, scenarios ...string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
+	t.Chdir(dir)
 	for i, scenario := range scenarios {
 		path := filepath.Join(dir, fmt.Sprintf("case-%d.yaml", i))
 		require.NoError(t, os.WriteFile(path, []byte(scenario), 0o600))
@@ -105,7 +106,10 @@ func TestExamples(t *testing.T) {
 		require.NoError(t, err)
 	}
 	var out bytes.Buffer
-	err := Run(t.Context(), []string{"run", "examples/uppercase.yaml"}, &out)
+	path, err := filepath.Abs("examples/uppercase.yaml")
+	require.NoError(t, err)
+	t.Chdir(t.TempDir())
+	err = Run(t.Context(), []string{"run", path}, &out)
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), "6/6 passed")
 }
@@ -146,7 +150,7 @@ func TestUsage(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	require.NoError(t, Run(t.Context(), []string{"--help"}, &out))
 	help := out.String()
-	for _, command := range []string{"run", "list", "resume", "retry", "compare"} {
+	for _, command := range []string{"run", "list", "history", "inspect", "resume", "retry", "compare"} {
 		assert.Contains(t, help, "\n  essai "+command+" ")
 	}
 	assert.Contains(t, help, "\n  --validate ")
@@ -169,13 +173,19 @@ func TestUsage(t *testing.T) {
 func TestCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err := Run(ctx, []string{"run", "../../examples/uppercase.yaml"}, io.Discard)
+	path, err := filepath.Abs("../../examples/uppercase.yaml")
+	require.NoError(t, err)
+	t.Chdir(t.TempDir())
+	err = Run(ctx, []string{"run", path}, io.Discard)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestWriteError(t *testing.T) {
 	r, w := io.Pipe()
 	require.NoError(t, r.Close())
-	err := Run(t.Context(), []string{"run", "../../examples/uppercase.yaml"}, w)
+	path, err := filepath.Abs("../../examples/uppercase.yaml")
+	require.NoError(t, err)
+	t.Chdir(t.TempDir())
+	err = Run(t.Context(), []string{"run", path}, w)
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 }

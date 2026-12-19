@@ -11,7 +11,7 @@ import (
 func TestInputIsOneArgument(t *testing.T) {
 	c := Config{Command: []string{"pi", "--print", "{input}"}}
 	prompt := "a 'quoted' value\n$(echo hello) {input}"
-	a, err := c.Run(t.Context(), func(_ context.Context, args []string, stdin string) (string, error) {
+	a, err := c.Run(t.Context(), func(_ context.Context, args []string, stdin string, _ ...string) (string, error) {
 		assert.Empty(t, stdin)
 		assert.Equal(t, []string{"pi", "--print", prompt}, args)
 		return "ok\n", nil
@@ -24,7 +24,7 @@ func TestInputIsOneArgument(t *testing.T) {
 
 func TestJSONAgent(t *testing.T) {
 	c := Config{Command: []string{"my-agent"}, Output: "json"}
-	a, err := c.Run(t.Context(), func(_ context.Context, args []string, stdin string) (string, error) {
+	a, err := c.Run(t.Context(), func(_ context.Context, args []string, stdin string, _ ...string) (string, error) {
 		assert.Equal(t, "line 1\nline 2\n", stdin)
 		assert.Equal(t, c.Command, args)
 		return `{"response":"hello","cost":0.03,"tools":["read"],"input_tokens":12,"output_tokens":1}`, nil
@@ -86,7 +86,7 @@ func TestInvalidOutput(t *testing.T) {
 	} {
 		t.Run(tc.detail, func(t *testing.T) {
 			c := Config{Command: []string{"stub"}, Output: tc.format}
-			_, err := c.Run(t.Context(), func(context.Context, []string, string) (string, error) { return tc.input, nil }, "hi")
+			_, err := c.Run(t.Context(), func(context.Context, []string, string, ...string) (string, error) { return tc.input, nil }, "hi")
 			require.ErrorContains(t, err, tc.detail)
 		})
 	}

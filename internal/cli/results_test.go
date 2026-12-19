@@ -187,3 +187,43 @@ func TestLiveDisplay(t *testing.T) {
 	assert.Contains(t, buf.String(), "1 passed")
 	assert.Empty(t, p.active)
 }
+
+func TestCompareRegressionGate(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeScenarios(t, ".", "a", "b")
+	const config = "scenarios: [case-*.yaml]\noutput: jsonl\nrun: {command: "
+	require.NoError(t, os.WriteFile("strong.yaml", []byte(config+"[cat]}"), 0o600))
+	require.NoError(t, os.WriteFile("weak.yaml", []byte(config+"[echo, a]}"), 0o600))
+	_, first := saved(t, nil, "run", "strong.yaml")
+	saved(t, ErrChecksFailed, "run", "weak.yaml")
+	args := []string{"compare", filepath.Base(first), "latest"}
+	text := commandOutput(t, args...)
+	assert.Contains(t, text, "1 regressed")
+	assert.Contains(t, text, "-50.0 pp")
+	assert.Contains(t, text, "not significant")
+	assert.Contains(t, commandOutput(t, append(args, "--max-regression", "0.5")...), "gate: PASS")
+	for _, gate := range []string{"--fail-on-regression", "--max-regression=0.49"} {
+		var out bytes.Buffer
+		require.ErrorIs(t, Run(t.Context(), append(args, gate, "--format", "markdown"), &out), ErrChecksFailed)
+		assert.Contains(t, out.String(), "| Pass rate | 100.0% | 50.0% | -50.0 pp |")
+		assert.Contains(t, out.String(), "gate: FAIL")
+	}
+	for _, bad := range []string{"NaN", "1.01", "-1"} {
+		require.ErrorIs(t, Run(t.Context(), append(args, "--max-regression="+bad), io.Discard), errInvalidArguments)
+	}
+}
+
+func TestCompareReliability(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeScenarios(t, ".", "a", "b")
+	const config = "scenarios: [case-*.yaml]\nrepeat: 2\noutput: jsonl\n"
+	require.NoError(t, os.WriteFile("strong.yaml", []byte(config+"run: {command: [cat]}"), 0o600))
+	require.NoError(t, os.WriteFile("weak.yaml", []byte(config+`run:
+  command: [sh, -ec, 'if test -e "$1"; then echo wrong; else touch "$1"; cat; fi', agent, '{config_dir}/seen']`), 0o600))
+	_, first := saved(t, nil, "run", "strong.yaml")
+	saved(t, ErrChecksFailed, "run", "weak.yaml")
+	out := commandOutput(t, "compare", first, "latest", "--format", "markdown")
+	assert.Contains(t, out, "| Pass rate | 100.0% | 25.0% | -75.0 pp |")
+	assert.Contains(t, out, "| pass@2 | 100.0% | 50.0% | -50.0 pp |")
+	assert.Contains(t, out, "| pass^2 | 100.0% | 0.0% | -100.0 pp |")
+}

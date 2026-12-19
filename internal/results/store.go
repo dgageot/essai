@@ -23,6 +23,7 @@ const version = 1
 
 type Metadata struct {
 	Version      int               `json:"version"`
+	Overrides    eval.Overrides    `json:"overrides,omitzero"`
 	ID           string            `json:"id"`
 	Parent       string            `json:"parent,omitempty"`
 	Campaign     string            `json:"campaign"`
@@ -60,7 +61,7 @@ func Create(ctx context.Context, c *eval.Campaign, parent string) (*Store, error
 		return nil, err
 	}
 	meta := Metadata{
-		Version: version, ID: filepath.Base(dir), Parent: parent, Campaign: c.Path,
+		Version: version, Overrides: c.Overrides, ID: filepath.Base(dir), Parent: parent, Campaign: c.Path,
 		Fingerprint: fingerprint, Scenarios: scenarios, Started: now, Status: "running",
 		Planned: len(c.Scenarios) * c.Repeat, Repeat: c.Repeat, Concurrency: c.Concurrency,
 	}
@@ -176,7 +177,7 @@ func Open(dir string) (*Store, error) {
 }
 
 func (s *Store) Campaign(ctx context.Context) (*eval.Campaign, error) {
-	c, err := eval.Load(s.meta.Campaign)
+	c, err := eval.LoadWithOverrides(s.meta.Campaign, s.meta.Overrides)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +185,7 @@ func (s *Store) Campaign(ctx context.Context) (*eval.Campaign, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fingerprint != s.meta.Fingerprint {
+	if fingerprint != s.meta.Fingerprint || c.Repeat != s.meta.Repeat || c.Concurrency != s.meta.Concurrency {
 		return nil, errors.New("campaign, scenarios or fixtures changed since the original run")
 	}
 	return c, nil
@@ -196,6 +197,16 @@ func (s *Store) Campaign(ctx context.Context) (*eval.Campaign, error) {
 // the better of two tries and inflate the scores.
 // The caller copies the attempts into a new run; the original log stays as it is.
 func (s *Store) Replay(ctx context.Context, retry bool, visit func(eval.Result) error) error {
+	return s.Visit(ctx, func(r eval.Result) error {
+		if r.Interrupted || (retry && r.Status == eval.StatusError) {
+			return nil
+		}
+		return visit(r)
+	})
+}
+
+// Visit streams all saved attempts, including interrupted attempts.
+func (s *Store) Visit(ctx context.Context, visit func(eval.Result) error) error {
 	f, err := os.Open(filepath.Join(s.Dir, "results.jsonl"))
 	if err != nil {
 		return err
@@ -232,9 +243,6 @@ func (s *Store) Replay(ctx context.Context, retry bool, visit func(eval.Result) 
 			return fmt.Errorf("duplicate attempt at line %d", n)
 		}
 		seen[r.Key()] = true
-		if r.Interrupted || (retry && r.Status == eval.StatusError) {
-			continue
-		}
 		if err := visit(r); err != nil {
 			return err
 		}

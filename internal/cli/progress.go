@@ -34,7 +34,7 @@ func newProgress(out io.Writer, c *eval.Campaign) *progress {
 	}
 	p.printf("Campaign %s: %d scenarios × %d, %d attempts, concurrency %d, timeout %s\n", c.Path, len(c.Scenarios), c.Repeat, p.planned, c.Concurrency, c.Timeout)
 	if c.Judge != nil {
-		p.printf("Judge: %s (batch: %t)\n", c.Judge.Command[0], c.Judge.Batch)
+		p.printf("Judge: %s (batch: %t, repeat: %d, up to %d calls)\n", c.Judge.Command[0], c.Judge.Batch, c.Judge.Rounds(), c.PlannedJudgeCalls())
 	}
 	return p
 }

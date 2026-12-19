@@ -35,12 +35,17 @@ func (p *printer) result(r eval.Result) {
 		if check.Passed {
 			continue
 		}
-		p.printf("  %s %q", check.Kind, check.Name)
-		if detail := cmp.Or(check.Error, check.Reason); detail != "" {
-			p.printf(": %s", detail)
-		}
-		p.printf("\n")
+		p.printf("  ")
+		p.check(check)
 	}
+}
+
+func (p *printer) check(check eval.Check) {
+	p.printf("%s %q", check.Kind, check.Name)
+	if detail := cmp.Or(check.Error, check.Reason); detail != "" {
+		p.printf(": %s", detail)
+	}
+	p.printf("\n")
 }
 
 func (p *printer) summary(s eval.Summary) {
@@ -61,6 +66,7 @@ func (p *printer) summary(s eval.Summary) {
 	if s.K > 1 && s.Complete {
 		p.printf("Reliability: pass@%d %.1f%%, pass^%d %.1f%%, %d flaky, %d inconclusive\n", s.K, s.PassAtK*100, s.K, s.PassAllK*100, s.Flaky, s.Inconclusive)
 	}
+	p.agreement(s)
 	p.printf("Time: %s wall, %dms median, %dms p95, %.1f attempts/min\n", time.Duration(s.WallMS)*time.Millisecond, s.MedianMS, s.P95MS, s.PerMinute)
 	if s.InputTokens+s.OutputTokens > 0 || s.JudgeCalls > 0 || s.TotalCost != nil {
 		p.printf("Usage: agent %d in/%d out, judge %d calls (%d in/%d out)", s.InputTokens, s.OutputTokens, s.JudgeCalls, s.JudgeUsage.InputTokens, s.JudgeUsage.OutputTokens)
@@ -76,6 +82,9 @@ func (p *printer) summary(s eval.Summary) {
 		p.printf("\n")
 	}
 	for _, item := range s.Scenarios {
+		for _, criterion := range slices.Sorted(maps.Keys(item.Disagreements)) {
+			p.printf("  %s: judge split %dx on %q\n", item.Name, item.Disagreements[criterion], criterion)
+		}
 		if item.Status == "passed" || item.Runs == 0 {
 			continue
 		}
@@ -87,4 +96,16 @@ func (p *printer) summary(s eval.Summary) {
 	for _, group := range slices.Sorted(maps.Keys(s.ErrorGroups)) {
 		p.printf("  %s: %d errors\n", group, s.ErrorGroups[group])
 	}
+}
+
+func (p *printer) agreement(s eval.Summary) {
+	total := s.JudgeUnanimous + s.JudgeSplit
+	if total == 0 && s.JudgeInconclusive == 0 {
+		return
+	}
+	rate := "n/a"
+	if total > 0 {
+		rate = fmt.Sprintf("%.1f%%", 100*float64(s.JudgeUnanimous)/float64(total))
+	}
+	p.printf("Judge agreement: %s (%d unanimous, %d split, %d inconclusive)\n", rate, s.JudgeUnanimous, s.JudgeSplit, s.JudgeInconclusive)
 }

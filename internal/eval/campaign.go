@@ -22,10 +22,15 @@ import (
 
 // Report formats.
 const (
-	OutputText  = "text"
-	OutputJSON  = "json"
-	OutputJSONL = "jsonl"
+	OutputText     = "text"
+	OutputJSON     = "json"
+	OutputJSONL    = "jsonl"
+	OutputJUnit    = "junit"
+	OutputMarkdown = "markdown"
 )
+
+// DefaultResults is relative to the working directory, not to a YAML file.
+const DefaultResults = ".essai/results"
 
 const defaultTimeout = 5 * time.Minute
 
@@ -33,6 +38,7 @@ const defaultTimeout = 5 * time.Minute
 // commands, and how to judge the answers. Scenarios never say how they run.
 type Campaign struct {
 	Path        string     `yaml:"-"`
+	Overrides   Overrides  `yaml:"-"`
 	Concurrency int        `yaml:"concurrency"`
 	Before      [][]string `yaml:"before"`
 	After       [][]string `yaml:"after"`
@@ -70,6 +76,22 @@ type Limits struct {
 // Load reads a campaign and the scenarios that it selects.
 // It validates everything, so that a campaign fails before it runs any command.
 func Load(path string) (*Campaign, error) {
+	return LoadWithOverrides(path, Overrides{})
+}
+
+// Overrides records how a CLI invocation narrowed or changed the campaign.
+// Save it with the run so recovery can reconstruct exactly the same plan.
+type Overrides struct {
+	Tags        []string `json:"tags,omitempty"`
+	Case        string   `json:"case,omitempty"` // Older saved runs selected a single name.
+	Cases       []string `json:"cases,omitempty"`
+	JudgeRepeat int      `json:"judge_repeat,omitempty"`
+	Repeat      int      `json:"repeat,omitempty"`
+	Concurrency int      `json:"concurrency,omitempty"`
+	Output      string   `json:"output,omitempty"`
+}
+
+func LoadWithOverrides(path string, o Overrides) (*Campaign, error) {
 	c := Campaign{Concurrency: 1}
 	if err := readYAML(path, &c); err != nil {
 		return nil, fmt.Errorf("campaign %s: %w", path, err)
@@ -79,7 +101,12 @@ func Load(path string) (*Campaign, error) {
 		return nil, err
 	}
 	c.Path = resolvePath(dir, filepath.Base(path))
-	if c.Results != "" {
+	if c.Results == "" {
+		c.Results, err = filepath.Abs(DefaultResults)
+		if err != nil {
+			return nil, err
+		}
+	} else {
 		c.Results = resolvePath(dir, c.Results)
 	}
 	c.setDefaults()
@@ -90,13 +117,71 @@ func Load(path string) (*Campaign, error) {
 	if err := c.loadScenarios(dir); err != nil {
 		return nil, err
 	}
+	// Validate the entire YAML campaign before applying CLI filters.
+	if o.Case != "" {
+		o.Cases = []string{o.Case}
+		o.Case = ""
+	}
+	c.Overrides = o
+	c.Repeat = cmp.Or(o.Repeat, c.Repeat)
+	c.Concurrency = cmp.Or(o.Concurrency, c.Concurrency)
+	c.Output = cmp.Or(o.Output, c.Output)
+	if o.JudgeRepeat != 0 {
+		if c.Judge == nil || o.JudgeRepeat < 1 {
+			return nil, errors.New("--judge-repeat requires a judge and a positive count")
+		}
+		c.Judge.Repeat = &o.JudgeRepeat
+	}
+	if err := c.validateRunOptions(); err != nil {
+		return nil, err
+	}
+	c.Scenarios = slices.DeleteFunc(c.Scenarios, func(s Scenario) bool {
+		if len(o.Cases) > 0 && !slices.Contains(o.Cases, s.Name) {
+			return true
+		}
+		return len(o.Tags) > 0 && !slices.ContainsFunc(o.Tags, func(tag string) bool { return slices.Contains(s.Tags, tag) })
+	})
 	if len(c.Scenarios) == 0 {
 		return nil, errors.New("no scenarios selected")
+	}
+	for _, name := range o.Cases {
+		if !slices.ContainsFunc(c.Scenarios, func(s Scenario) bool { return s.Name == name }) {
+			return nil, fmt.Errorf("no selected scenario named %q", name)
+		}
 	}
 	if c.Repeat > math.MaxInt/len(c.Scenarios) {
 		return nil, errors.New("too many attempts")
 	}
+	if c.Judge != nil {
+		calls := c.judgeCallsPerRound()
+		if o.JudgeRepeat > 0 && calls == 0 {
+			return nil, errors.New("--judge-repeat requires selected scenarios with criteria")
+		}
+		if calls > math.MaxInt/c.Repeat/c.Judge.Rounds() {
+			return nil, errors.New("too many judge calls")
+		}
+	}
 	return &c, nil
+}
+
+func (c *Campaign) judgeCallsPerRound() int {
+	calls := 0
+	for _, s := range c.Scenarios {
+		n := len(s.Expect.Criteria)
+		if c.Judge.Batch && n > 0 {
+			n = 1
+		}
+		calls += n
+	}
+	return calls
+}
+
+// PlannedJudgeCalls includes both attempts and repeated judgments.
+func (c *Campaign) PlannedJudgeCalls() int {
+	if c.Judge == nil {
+		return 0
+	}
+	return c.judgeCallsPerRound() * c.Repeat * c.Judge.Rounds()
 }
 
 func (c *Campaign) setDefaults() {
@@ -118,12 +203,27 @@ func (c *Campaign) resolveCommands(dir string) {
 	}
 }
 
-func (c *Campaign) validate() error {
+func (c *Campaign) validateRunOptions() error {
 	if c.Timeout < 0 || c.Repeat < 0 {
 		return errors.New("timeout and repeat must be positive")
 	}
 	if c.Concurrency < 1 {
 		return errors.New("concurrency must be positive")
+	}
+	switch c.Output {
+	case OutputText, OutputJSON, OutputJSONL, OutputJUnit, OutputMarkdown:
+	default:
+		return fmt.Errorf("unknown output %q", c.Output)
+	}
+	return nil
+}
+
+func (c *Campaign) validate() error {
+	if err := c.validateRunOptions(); err != nil {
+		return err
+	}
+	if c.Runner.Repeat != nil {
+		return errors.New("run: set repeat on the campaign, not on run")
 	}
 	if c.Runner.Batch || c.Runner.Concurrency != 0 {
 		return errors.New("run: set concurrency on the campaign; batch is judge-only")
@@ -140,9 +240,6 @@ func (c *Campaign) validate() error {
 		if strings.TrimSpace(pattern) == "" || !doublestar.ValidatePathPattern(pattern) {
 			return fmt.Errorf("invalid exclusion %q", pattern)
 		}
-	}
-	if c.Output != OutputText && c.Output != OutputJSON && c.Output != OutputJSONL {
-		return fmt.Errorf("unknown output %q", c.Output)
 	}
 	if len(c.Selectors) == 0 {
 		return errors.New("at least one scenario is required")
@@ -228,7 +325,7 @@ func (c *Campaign) loadScenarios(dir string) error {
 			if err := s.validate(c.Runner, c.Judge != nil); err != nil {
 				return fmt.Errorf("scenario %s: %w", path, err)
 			}
-			if s.Fixture != "" && c.Results != "" {
+			if s.Fixture != "" {
 				rel, err := filepath.Rel(string(s.Fixture), c.Results)
 				if err == nil && filepath.IsLocal(rel) {
 					return fmt.Errorf("results directory cannot be inside fixture %s", s.Fixture)
@@ -266,6 +363,12 @@ func scenarioFiles(dir, selector string) ([]string, error) {
 }
 
 func (c *Campaign) excluded(dir, path string) bool {
+	// A recursive selector must not pick up campaign.yaml from prior runs.
+	if filepath.Base(path) == "campaign.yaml" && filepath.Dir(filepath.Dir(path)) == c.Results {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(path), "metadata.json")); err == nil {
+			return true
+		}
+	}
 	for _, exclusion := range c.Exclude {
 		root, pattern := splitPattern(dir, exclusion)
 		rel, err := filepath.Rel(root, path)

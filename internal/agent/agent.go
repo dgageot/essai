@@ -21,12 +21,22 @@ const (
 
 // Config describes a command and the format of its standard output.
 type Config struct {
-	Command []string `yaml:"command"`
-	Output  string   `yaml:"output"`
+	Command []string    `yaml:"command"`
+	Output  string      `yaml:"output"`
+	Env     environment `yaml:"env"`
 
 	// Judge only. Zero concurrency inherits the campaign limit.
 	Concurrency int  `yaml:"concurrency"`
-	Batch       bool `yaml:"batch"` // Judge all criteria of one attempt in a single call.
+	Repeat      *int `yaml:"repeat"` // Grade the same evidence multiple times.
+	Batch       bool `yaml:"batch"`  // Judge all criteria of one attempt in a single call.
+}
+
+// Rounds returns the number of judge evaluations of each answer.
+func (c Config) Rounds() int {
+	if c.Repeat == nil {
+		return 1
+	}
+	return *c.Repeat
 }
 
 // Answer is what an agent reports for one input.
@@ -67,7 +77,7 @@ func (c Config) ValidateCost() error {
 	return fmt.Errorf("output %q does not report costs: use %s", c.format(), strings.Join(costFormats, " or "))
 }
 
-// Validate checks the command, output format, and concurrency limit.
+// Validate checks command settings without resolving environment references.
 func (c Config) Validate() error {
 	if err := workspace.ValidateCommand(c.Command); err != nil {
 		return err
@@ -75,8 +85,14 @@ func (c Config) Validate() error {
 	if executable := c.Command[0]; executable == inputPlaceholder || executable == argsPlaceholder {
 		return errors.New("scenario data cannot be the executable")
 	}
+	if err := c.Env.validate(); err != nil {
+		return err
+	}
 	if c.Concurrency < 0 {
 		return errors.New("concurrency must not be negative")
+	}
+	if c.Rounds() < 1 {
+		return errors.New("repeat must be positive")
 	}
 	_, err := c.decoder()
 	return err
@@ -94,7 +110,11 @@ func (c Config) Run(ctx context.Context, exec workspace.Exec, input string, args
 		return Answer{}, err
 	}
 	command, stdin := c.expand(input, args)
-	stdout, err := exec(ctx, command, stdin)
+	command, env, err := c.Env.prepare(command)
+	if err != nil {
+		return Answer{}, err
+	}
+	stdout, err := exec(ctx, command, stdin, env...)
 	if err != nil {
 		return Answer{}, err
 	}

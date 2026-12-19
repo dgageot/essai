@@ -44,6 +44,15 @@ type Check struct {
 	F1 *float64 `json:"f1,omitempty"`
 	// Error explains why the check could not run. It is not a failed expectation.
 	Error string `json:"error,omitempty"`
+	// Judgments contains every round, including the first, when repeated.
+	Judgments []Judgment `json:"judgments,omitempty"`
+}
+
+// Judgment is one independent grading of the same answer and criterion.
+type Judgment struct {
+	Passed bool   `json:"passed"`
+	Reason string `json:"reason,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // Evidence is what the checks and the judge know about an attempt.

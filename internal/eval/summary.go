@@ -9,50 +9,54 @@ import (
 
 // ScenarioSummary groups repetitions without treating infrastructure errors as flakiness.
 type ScenarioSummary struct {
-	Name        string         `json:"name"`
-	Status      string         `json:"status"`
-	Runs        int            `json:"runs"`
-	Passed      int            `json:"passed"`
-	Failed      int            `json:"failed"`
-	Errors      int            `json:"errors"`
-	Interrupted int            `json:"interrupted"`
-	Failures    map[string]int `json:"failures,omitempty"`
+	Name          string         `json:"name"`
+	Status        string         `json:"status"`
+	Runs          int            `json:"runs"`
+	Passed        int            `json:"passed"`
+	Failed        int            `json:"failed"`
+	Errors        int            `json:"errors"`
+	Interrupted   int            `json:"interrupted"`
+	Failures      map[string]int `json:"failures,omitempty"`
+	Disagreements map[string]int `json:"judge_disagreements,omitempty"`
 }
 
 // Summary aggregates logical attempts. An interrupted run never counts as a pass.
 type Summary struct {
-	Reused         int               `json:"reused"`
-	Planned        int               `json:"planned"`
-	Runs           int               `json:"runs"`
-	Passed         int               `json:"passed"`
-	Failed         int               `json:"failed"`
-	Errors         int               `json:"errors"`
-	Interrupted    int               `json:"interrupted"`
-	NotStarted     int               `json:"not_started"`
-	Complete       bool              `json:"complete"`
-	StopReason     string            `json:"stop_reason,omitempty"`
-	ErrorGroups    map[string]int    `json:"error_groups,omitempty"`
-	Scenarios      []ScenarioSummary `json:"scenarios"`
-	Flaky          int               `json:"flaky"`
-	Inconclusive   int               `json:"inconclusive"`
-	Checks         int               `json:"checks"`
-	ChecksPassed   int               `json:"checks_passed"`
-	Criteria       int               `json:"criteria"`
-	CriteriaPassed int               `json:"criteria_passed"`
-	ReportedCost   *float64          `json:"reported_cost,omitempty"`
-	TotalCost      *float64          `json:"total_reported_cost,omitempty"`
-	MeanToolF1     *float64          `json:"mean_tool_f1,omitempty"`
-	InputTokens    int64             `json:"input_tokens"`
-	OutputTokens   int64             `json:"output_tokens"`
-	JudgeUsage     agent.Usage       `json:"judge_usage"`
-	JudgeCalls     int               `json:"judge_calls"`
-	K              int               `json:"k"`
-	PassAtK        float64           `json:"pass_at_k"`
-	PassAllK       float64           `json:"pass_all_k"`
-	WallMS         int64             `json:"wall_ms"`
-	MedianMS       int64             `json:"median_ms"`
-	P95MS          int64             `json:"p95_ms"`
-	PerMinute      float64           `json:"attempts_per_minute"`
+	Reused            int               `json:"reused"`
+	Planned           int               `json:"planned"`
+	Runs              int               `json:"runs"`
+	Passed            int               `json:"passed"`
+	Failed            int               `json:"failed"`
+	Errors            int               `json:"errors"`
+	Interrupted       int               `json:"interrupted"`
+	NotStarted        int               `json:"not_started"`
+	Complete          bool              `json:"complete"`
+	StopReason        string            `json:"stop_reason,omitempty"`
+	ErrorGroups       map[string]int    `json:"error_groups,omitempty"`
+	Scenarios         []ScenarioSummary `json:"scenarios"`
+	Flaky             int               `json:"flaky"`
+	Inconclusive      int               `json:"inconclusive"`
+	Checks            int               `json:"checks"`
+	ChecksPassed      int               `json:"checks_passed"`
+	Criteria          int               `json:"criteria"`
+	CriteriaPassed    int               `json:"criteria_passed"`
+	ReportedCost      *float64          `json:"reported_cost,omitempty"`
+	TotalCost         *float64          `json:"total_reported_cost,omitempty"`
+	MeanToolF1        *float64          `json:"mean_tool_f1,omitempty"`
+	InputTokens       int64             `json:"input_tokens"`
+	OutputTokens      int64             `json:"output_tokens"`
+	JudgeUsage        agent.Usage       `json:"judge_usage"`
+	JudgeCalls        int               `json:"judge_calls"`
+	JudgeUnanimous    int               `json:"judge_unanimous,omitempty"`
+	JudgeSplit        int               `json:"judge_split,omitempty"`
+	JudgeInconclusive int               `json:"judge_inconclusive,omitempty"`
+	K                 int               `json:"k"`
+	PassAtK           float64           `json:"pass_at_k"`
+	PassAllK          float64           `json:"pass_all_k"`
+	WallMS            int64             `json:"wall_ms"`
+	MedianMS          int64             `json:"median_ms"`
+	P95MS             int64             `json:"p95_ms"`
+	PerMinute         float64           `json:"attempts_per_minute"`
 }
 
 // accumulator retains only counts and durations, not prompts, answers or logs.
@@ -134,6 +138,9 @@ func (a *accumulator) add(r Result) {
 	s.TotalCost = addCost(s.TotalCost, r.Cost)
 	s.TotalCost = addCost(s.TotalCost, r.JudgeUsage.Cost)
 	for _, check := range r.Checks {
+		if len(check.Judgments) > 0 {
+			s.recordAgreement(item, check)
+		}
 		if check.Error != "" {
 			continue
 		}
@@ -153,6 +160,21 @@ func (a *accumulator) add(r Result) {
 			a.f1Sum += *check.F1
 			a.f1Count++
 		}
+	}
+}
+
+func (s *Summary) recordAgreement(item *ScenarioSummary, check Check) {
+	switch {
+	case check.Error != "" || len(check.Judgments) < 2:
+		s.JudgeInconclusive++
+	case slices.ContainsFunc(check.Judgments, func(v Judgment) bool { return v.Passed != check.Passed }):
+		s.JudgeSplit++
+		if item.Disagreements == nil {
+			item.Disagreements = make(map[string]int)
+		}
+		item.Disagreements[check.Name]++
+	default:
+		s.JudgeUnanimous++
 	}
 }
 

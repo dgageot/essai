@@ -19,31 +19,34 @@ import (
 const usage = `Essai evaluates AI agents against reusable scenarios.
 
 Usage:
-  essai run     [--validate] [campaign.yaml]  Run a campaign
-  essai list    [campaign.yaml]               List the scenarios of a campaign
-  essai resume  <run-directory>               Run the unfinished attempts
-  essai retry   <run-directory>               Same, and rerun execution errors
-  essai compare <baseline> <candidate>        Compare two run directories
+  essai run     [campaign.yaml]         Run a campaign (default: essai.yaml)
+  essai list    [campaign.yaml]         List selected scenarios
+  essai history                         List saved runs, newest first
+  essai inspect [run] [--failed]        Show attempts (default: latest)
+  essai resume  <run>                   Run the unfinished attempts
+  essai retry   <run>                   Resume and retry execution errors
+  essai compare <baseline> <candidate>  Compare matching scenarios
 
-Options:
-  --validate  Check the campaign and print its plan, without running it
-
-Campaigns:
-  The default campaign is essai.yaml in the current directory.
-  Paths are relative to the campaign. A fixture is relative to its scenario.
-  Set concurrency to run several attempts at once.
-  Only use trusted YAML and saved runs: their commands run on your computer.
+Run options:
+  --validate       Print the plan without running commands or saving results
+  --tag TAG        Select scenarios with any requested tag (also for list)
+  --case NAME      Select by name; repeat for a set (also for list and inspect)
+  --repeat N       Run each scenario N times (pass@N and pass^N)
+  --judge-repeat N Grade each answer N times to measure judge agreement
+  --concurrency N  Override simultaneous attempts
+  --format FORMAT  text, json, jsonl, junit or markdown
 
 Saved runs:
-  A campaign that sets results saves each run in a new directory.
-  A retry never reruns a failed expectation: that would inflate the scores.
+  Runs are saved in .essai/results by default. Use an ID, latest or a path.
+  Use --results DIR to search another directory. Only use trusted runs.
 
-Output:
-  Progress goes to stderr. The report goes to stdout as text, json or jsonl.
+  compare --fail-on-regression   Fail if the matched pass rate drops
+          --max-regression 0.02  Allow a drop of up to 2 percentage points
+          --format markdown      Print a Markdown comparison
 
 Exit codes:
-  0  all checks passed
-  1  one or more checks failed
+  0  success
+  1  failed checks or regression beyond the threshold
   2  configuration or execution error`
 
 var (
@@ -68,64 +71,69 @@ func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Wri
 		return ErrUsage
 	}
 	command := args[0]
-	switch command {
-	case "compare":
-		if len(args) != 3 {
-			return errInvalidArguments
-		}
-		return results.Compare(ctx, out, args[1], args[2])
-	case "--help", "-h":
+	if command == "--help" || command == "-h" {
 		if len(args) != 1 {
 			return errInvalidArguments
 		}
 		_, err := fmt.Fprintln(out, usage)
 		return err
-	case "resume", "retry":
-		if len(args) != 2 {
+	}
+	o, err := parseOptions(command, args[1:])
+	if err != nil {
+		return err
+	}
+	switch command {
+	case "run", "list":
+		if len(o.args) > 1 {
 			return errInvalidArguments
 		}
-		previous, err := results.Open(args[1])
+		path := "essai.yaml"
+		if len(o.args) == 1 {
+			path = o.args[0]
+		} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>", strings.Join(args, " "))
+		}
+		c, err := eval.LoadWithOverrides(path, o.plan)
 		if err != nil {
 			return err
+		}
+		if o.validate || command == "list" {
+			return plan(out, c, command == "list")
+		}
+		return runCampaign(ctx, out, diagnostics, c, nil, false)
+	case "history":
+		if len(o.args) != 0 {
+			return errInvalidArguments
+		}
+		return history(out, o.root)
+	case "compare":
+		return compare(ctx, out, o)
+	case "inspect", "resume", "retry":
+		if command == "inspect" && len(o.args) == 0 {
+			o.args = []string{"latest"}
+		}
+		if len(o.args) != 1 {
+			return errInvalidArguments
+		}
+		dir, err := results.Resolve(o.root, o.args[0])
+		if err != nil {
+			return err
+		}
+		previous, err := results.Open(dir)
+		if err != nil {
+			return err
+		}
+		if command == "inspect" {
+			return inspect(ctx, out, previous, o)
 		}
 		c, err := previous.Campaign(ctx)
 		if err != nil {
 			return err
 		}
 		return runCampaign(ctx, out, diagnostics, c, previous, command == "retry")
-	case "run", "list":
 	default:
 		return errInvalidArguments
 	}
-	var validate bool
-	var paths []string
-	for _, arg := range args[1:] {
-		switch {
-		case arg == "--validate" && command == "run":
-			validate = true
-		case strings.HasPrefix(arg, "-"):
-			return errInvalidArguments
-		default:
-			paths = append(paths, arg)
-		}
-	}
-	if len(paths) > 1 {
-		return errInvalidArguments
-	}
-	path := "essai.yaml"
-	if len(paths) == 1 {
-		path = paths[0]
-	} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>", strings.Join(args, " "))
-	}
-	c, err := eval.Load(path)
-	if err != nil {
-		return err
-	}
-	if validate || command == "list" {
-		return plan(out, c, command == "list")
-	}
-	return runCampaign(ctx, out, diagnostics, c, nil, false)
 }
 
 func plan(out io.Writer, c *eval.Campaign, list bool) error {
@@ -134,7 +142,7 @@ func plan(out io.Writer, c *eval.Campaign, list bool) error {
 	if list {
 		p.printf("SCENARIO\tFILE\tFIXTURE\tCHECKS\tCRITERIA\tTAGS\n")
 	}
-	var fixtures, checks, calls int
+	var fixtures, checks int
 	for _, s := range c.Scenarios {
 		fixture := "-"
 		if s.Fixture != "" {
@@ -143,11 +151,6 @@ func plan(out io.Writer, c *eval.Campaign, list bool) error {
 		}
 		checks += len(s.Expect.Checks)
 		n := len(s.Expect.Criteria)
-		if n > 0 && c.Judge.Batch {
-			calls++
-		} else {
-			calls += n
-		}
 		if list {
 			file, err := filepath.Rel(filepath.Dir(c.Path), s.Path)
 			if err != nil {
@@ -157,7 +160,7 @@ func plan(out io.Writer, c *eval.Campaign, list bool) error {
 		}
 	}
 	p.printf("Valid: %d scenarios, %d runs, concurrency %d\n", len(c.Scenarios), len(c.Scenarios)*c.Repeat, c.Concurrency)
-	p.printf("Up to %d fixture copies, %d command checks, %d judge calls\n", fixtures*c.Repeat, checks*c.Repeat, calls*c.Repeat)
+	p.printf("Up to %d fixture copies, %d command checks, %d judge calls\n", fixtures*c.Repeat, checks*c.Repeat, c.PlannedJudgeCalls())
 	return errors.Join(p.err, table.Flush())
 }
 
@@ -170,28 +173,21 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 		}
 		defer func() { err = errors.Join(err, ordered.close()) }()
 	}
-	var store *results.Store
-	if c.Results != "" {
-		var parent string
-		if previous != nil {
-			parent = previous.Dir
-		}
-		store, err = results.Create(ctx, c, parent)
-		if err != nil {
-			return fmt.Errorf("create results: %w", err)
-		}
+	var parent string
+	if previous != nil {
+		parent = previous.Dir
+	}
+	store, err := results.Create(ctx, c, parent)
+	if err != nil {
+		return fmt.Errorf("create results: %w", err)
 	}
 	progress := newProgress(diagnostics, c)
-	if store != nil {
-		progress.printf("Results: %s\n", store.Dir)
-	}
+	progress.printf("Results: %s\n", store.Dir)
 	enc := json.NewEncoder(out)
 	p := printer{w: out}
 	publish := func(r eval.Result) error {
-		if store != nil {
-			if err := store.Append(r); err != nil {
-				return fmt.Errorf("save attempt: %w", err)
-			}
+		if err := store.Append(r); err != nil {
+			return fmt.Errorf("save attempt: %w", err)
 		}
 		if ordered != nil {
 			return ordered.append(r)
@@ -200,7 +196,7 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 			progress.clear()
 			return enc.Encode(r)
 		}
-		if r.Status != eval.StatusPass {
+		if c.Output == eval.OutputText && r.Status != eval.StatusPass {
 			progress.clear()
 			p.result(r)
 		}
@@ -229,12 +225,14 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 	report, err := c.Execute(ctx, opts)
 	progress.clear()
 	s := report.Summary
-	if store != nil {
-		err = errors.Join(err, store.Finish(s))
-	}
+	err = errors.Join(err, store.Finish(s))
 	switch c.Output {
 	case eval.OutputJSON:
 		err = errors.Join(err, ordered.write(out, s))
+	case eval.OutputJUnit:
+		err = errors.Join(err, junit(context.WithoutCancel(ctx), out, store, s))
+	case eval.OutputMarkdown:
+		err = errors.Join(err, markdown(out, store.Metadata().ID, s))
 	case eval.OutputText:
 		p.summary(s)
 		err = errors.Join(err, p.err)

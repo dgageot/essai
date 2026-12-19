@@ -20,7 +20,8 @@ const (
 )
 
 // Exec runs a command with stdin as its standard input and returns its standard output.
-type Exec func(ctx context.Context, command []string, stdin string) (string, error)
+// Optional KEY=value entries override inherited variables for this process only.
+type Exec func(ctx context.Context, command []string, stdin string, env ...string) (string, error)
 
 // ValidateCommand checks that a command names an executable and that the
 // operating system can pass its arguments.
@@ -38,17 +39,21 @@ func ValidateCommand(command []string) error {
 
 // Local returns an Exec that runs commands on this computer, in dir.
 func Local(dir string) Exec {
-	return func(ctx context.Context, command []string, stdin string) (string, error) {
-		return run(ctx, dir, command, stdin)
+	return func(ctx context.Context, command []string, stdin string, env ...string) (string, error) {
+		return run(ctx, dir, command, stdin, env...)
 	}
 }
 
-func run(ctx context.Context, dir string, command []string, stdin string) (string, error) {
+func run(ctx context.Context, dir string, command []string, stdin string, env ...string) (string, error) {
 	stdout := limitedBuffer{limit: maxStdout}
 	stderr := limitedBuffer{limit: maxStderr}
 
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...) //nolint:gosec // G204: executing commands from trusted YAML is intentional.
 	cmd.Dir = dir
+	if len(env) > 0 {
+		// Environ includes the workspace PWD. For duplicate keys the last wins.
+		cmd.Env = append(cmd.Environ(), env...)
+	}
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = killDelay

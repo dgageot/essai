@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
+	"math"
 	"slices"
+	"strings"
 
 	"essai/internal/eval"
 )
 
 type metrics struct {
-	attempts, passed, consistent int
-	durations                    []int64
-	cost                         float64
-	costKnown                    int
+	attempts, passed, anyPass, consistent int
+	durations                             []int64
+	cost                                  float64
+	costKnown                             int
 }
 
 func (s *Store) metrics(ctx context.Context, matched map[string]bool) (metrics, error) {
@@ -48,15 +49,22 @@ func (m metrics) median() int64 {
 }
 
 func (s *Store) counts() (map[string]int, error) {
-	var summary eval.Summary
-	if err := readJSON(s.Dir, "summary.json", &summary); err != nil {
+	if s.meta.Status != "completed" {
+		return nil, fmt.Errorf("incomplete run %s: resume it before comparing", s.Dir)
+	}
+	summary, err := s.Summary()
+	if err != nil {
 		return nil, err
 	}
-	if s.meta.Status != "completed" || !summary.Complete {
-		return nil, fmt.Errorf("incomplete run %s: resume it before comparing", s.Dir)
+	if !summary.Complete || len(summary.Scenarios) != len(s.meta.Scenarios) {
+		return nil, errors.New("incomplete run summary")
 	}
 	counts := make(map[string]int)
 	for _, scenario := range summary.Scenarios {
+		_, duplicate := counts[scenario.Name]
+		if duplicate || s.meta.Scenarios[scenario.Name] == "" || scenario.Runs != s.meta.Repeat {
+			return nil, errors.New("invalid scenario summary")
+		}
 		if scenario.Errors == 0 {
 			counts[scenario.Name] = scenario.Passed
 		} else {
@@ -66,34 +74,41 @@ func (s *Store) counts() (map[string]int, error) {
 	return counts, nil
 }
 
+// Comparison covers only matched scenarios, but records why others were skipped.
+type Comparison struct {
+	Baseline, Candidate                     string
+	Matched, Improved, Regressed, Unchanged int
+	Details                                 []string
+	Metrics                                 [][4]string
+	Delta                                   float64 // Candidate minus baseline pass rate, as a fraction.
+	PValue                                  float64
+}
+
 // Compare pairs only identical scenario definitions, fixtures and repeat counts.
-func Compare(ctx context.Context, out io.Writer, left, right string) error {
+func Compare(ctx context.Context, left, right string) (*Comparison, error) {
 	a, err := Open(left)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	b, err := Open(right)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if a.meta.Repeat != b.meta.Repeat {
-		return errors.New("cannot compare different repeat counts")
+		return nil, errors.New("cannot compare different repeat counts")
 	}
 	x, err := a.counts()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	y, err := b.counts()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	all := maps.Clone(a.meta.Scenarios)
 	maps.Copy(all, b.meta.Scenarios)
 	matched := make(map[string]bool)
-	var improved, regressed, unchanged int
-	if _, err := fmt.Fprintf(out, "Baseline: %s\nCandidate: %s\n", a.meta.ID, b.meta.ID); err != nil {
-		return err
-	}
+	c := &Comparison{Baseline: a.meta.ID, Candidate: b.meta.ID}
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		var detail string
 		switch {
@@ -109,35 +124,39 @@ func Compare(ctx context.Context, out io.Writer, left, right string) error {
 			matched[name] = true
 			switch {
 			case x[name] < y[name]:
-				improved++
+				c.Improved++
 				detail = fmt.Sprintf("improved %d -> %d passes", x[name], y[name])
 			case x[name] > y[name]:
-				regressed++
+				c.Regressed++
 				detail = fmt.Sprintf("regressed %d -> %d passes", x[name], y[name])
 			default:
-				unchanged++
+				c.Unchanged++
 				continue
 			}
 		}
-		if _, err := fmt.Fprintf(out, "  %s: %s\n", name, detail); err != nil {
-			return err
-		}
+		c.Details = append(c.Details, name+": "+detail)
 	}
 	if len(matched) == 0 {
-		return errors.New("no matching, fully evaluated scenarios")
+		return nil, fmt.Errorf("no matching, fully evaluated scenarios:\n  %s", strings.Join(c.Details, "\n  "))
 	}
 	m, err := a.metrics(ctx, matched)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	n, err := b.metrics(ctx, matched)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if m.attempts != len(matched)*a.meta.Repeat || n.attempts != m.attempts || m.attempts == 0 {
-		return errors.New("incomplete results log")
+		return nil, errors.New("incomplete results log")
 	}
 	for name := range matched {
+		if x[name] > 0 {
+			m.anyPass++
+		}
+		if y[name] > 0 {
+			n.anyPass++
+		}
 		if x[name] == a.meta.Repeat {
 			m.consistent++
 		}
@@ -145,11 +164,45 @@ func Compare(ctx context.Context, out io.Writer, left, right string) error {
 			n.consistent++
 		}
 	}
-	rate := func(count int) float64 { return 100 * float64(count) / float64(m.attempts) }
-	cost := "unavailable (missing usage)"
-	if m.costKnown == m.attempts && n.costKnown == n.attempts {
-		cost = fmt.Sprintf("$%.6f -> $%.6f (%+.6f)", m.cost, n.cost, n.cost-m.cost)
+	c.Matched = len(matched)
+	c.Delta = float64(n.passed-m.passed) / float64(m.attempts)
+	c.PValue = signTest(c.Improved, c.Regressed)
+	addRate := func(label string, baseline, candidate, total int) {
+		pct := func(count int) float64 { return 100 * float64(count) / float64(total) }
+		c.Metrics = append(c.Metrics, [4]string{label, fmt.Sprintf("%.1f%%", pct(baseline)), fmt.Sprintf("%.1f%%", pct(candidate)), fmt.Sprintf("%+.1f pp", pct(candidate-baseline))})
 	}
-	_, err = fmt.Fprintf(out, "%d matched, %d improved, %d regressed, %d unchanged\nPass rate: %.1f%% -> %.1f%% (%+.1f pp)\nPassed every time: %d -> %d of %d\nMedian: %dms -> %dms\nReported cost: %s\n", len(matched), improved, regressed, unchanged, rate(m.passed), rate(n.passed), rate(n.passed-m.passed), m.consistent, n.consistent, len(matched), m.median(), n.median(), cost)
-	return err
+	addRate("Pass rate", m.passed, n.passed, m.attempts)
+	if k := a.meta.Repeat; k > 1 {
+		addRate(fmt.Sprintf("pass@%d", k), m.anyPass, n.anyPass, c.Matched)
+		addRate(fmt.Sprintf("pass^%d", k), m.consistent, n.consistent, c.Matched)
+	}
+	c.Metrics = append(c.Metrics, [4]string{"Median latency", fmt.Sprintf("%dms", m.median()), fmt.Sprintf("%dms", n.median()), fmt.Sprintf("%+dms", n.median()-m.median())})
+	cost := [4]string{"Reported cost", "n/a", "n/a", "n/a"}
+	if m.costKnown == m.attempts && n.costKnown == n.attempts {
+		cost = [4]string{"Reported cost", fmt.Sprintf("$%.6f", m.cost), fmt.Sprintf("$%.6f", n.cost), fmt.Sprintf("%+.6f", n.cost-m.cost)}
+	}
+	c.Metrics = append(c.Metrics, cost)
+	return c, nil
+}
+
+// signTest is the exact two-sided paired sign test. Each changed scenario
+// casts one vote, even with repeats. Under the null each direction is equally
+// likely. Sum the smaller binomial tail from its largest term to avoid losing
+// precision or overflowing a binomial coefficient.
+func signTest(up, down int) float64 {
+	n, k := up+down, min(up, down)
+	if k == n/2 {
+		return 1
+	}
+	logFactorial := func(x int) float64 {
+		v, _ := math.Lgamma(float64(x) + 1)
+		return v
+	}
+	term := math.Exp(logFactorial(n) - logFactorial(k) - logFactorial(n-k) - float64(n)*math.Ln2)
+	tail := term
+	for i := k; i > 0; i-- {
+		term *= float64(i) / float64(n-i+1)
+		tail += term
+	}
+	return min(1, 2*tail)
 }

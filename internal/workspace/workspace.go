@@ -58,7 +58,7 @@ func (w Workspace) WithPrefix(prefix []string) Exec {
 		return w.Exec
 	}
 	prefix = w.Expand(prefix)
-	return func(ctx context.Context, command []string, stdin string) (string, error) {
-		return w.Exec(ctx, slices.Concat(prefix, command), stdin)
+	return func(ctx context.Context, command []string, stdin string, env ...string) (string, error) {
+		return w.Exec(ctx, slices.Concat(prefix, command), stdin, env...)
 	}
 }

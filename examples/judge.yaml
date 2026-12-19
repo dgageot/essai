@@ -5,6 +5,11 @@ run:
   output: docker-agent
 
 judge:
+  # Use the existing Codex login, or uncomment to use 1Password instead:
+  # env:
+  #   CODEX_API_KEY: op://Eval/Judge/api-key
+  # Use --judge-repeat 3 to check agreement on each answer (3x judge calls).
+  repeat: 1
   batch: true
   concurrency: 1
   command: [codex, exec, --ephemeral, --skip-git-repo-check, --sandbox, read-only, '-']
