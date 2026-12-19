@@ -48,12 +48,15 @@ func (open openDir) loadScenario(path string) (Scenario, error) {
 	if err := open.readYAML(path, &s); err != nil {
 		return Scenario{}, err
 	}
+
 	dir := filepath.Dir(path)
 	s.Name = cmp.Or(s.Name, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 	s.Fixture = s.Fixture.resolve(dir)
+
 	for _, command := range s.Expect.Checks {
 		resolveCommand(dir, command)
 	}
+
 	return s, nil
 }
 
@@ -61,12 +64,15 @@ func (s Scenario) validate(runner agent.Config, hasJudge bool) error {
 	if strings.TrimSpace(s.Name) == "" || strings.TrimSpace(s.Input) == "" {
 		return errors.New("expected a name and input")
 	}
+
 	if s.Expect.empty() {
 		return errors.New("no checks")
 	}
+
 	if err := s.Expect.validate(hasJudge); err != nil {
 		return fmt.Errorf("expect: %w", err)
 	}
+
 	return s.validateArgs(runner)
 }
 
@@ -74,14 +80,17 @@ func (s Scenario) validateArgs(runner agent.Config) error {
 	if len(s.Args) == 0 {
 		return nil
 	}
+
 	if !runner.AcceptsArgs() {
 		return errors.New("run.command needs an {args} argument")
 	}
+
 	for _, arg := range s.Args {
 		if strings.ContainsRune(arg, 0) {
 			return errors.New("argument contains a null byte")
 		}
 	}
+
 	return nil
 }
 
@@ -95,26 +104,32 @@ func (e Expectations) validate(hasJudge bool) error {
 	if len(e.Criteria) > 0 && !hasJudge {
 		return errors.New("criteria require a judge")
 	}
+
 	if e.MaxCost != nil && (*e.MaxCost < 0 || math.IsNaN(*e.MaxCost) || math.IsInf(*e.MaxCost, 0)) {
 		return errors.New("invalid max_cost")
 	}
+
 	for _, values := range [][]string{e.Contains, e.NotContains, e.Regex, e.Criteria, e.Tools} {
 		if slices.Contains(values, "") {
 			return errors.New("empty expectation")
 		}
 	}
+
 	for _, pattern := range e.Regex {
 		if _, err := regexp.Compile(pattern); err != nil {
 			return err
 		}
 	}
+
 	for name, command := range e.Checks {
 		if strings.TrimSpace(name) == "" {
 			return errors.New("empty check name")
 		}
+
 		if err := workspace.ValidateCommand(command); err != nil {
 			return fmt.Errorf("check %q: %w", name, err)
 		}
 	}
+
 	return nil
 }

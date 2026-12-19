@@ -86,35 +86,45 @@ func (g grader) score(ctx context.Context, e Expectations) []Check {
 		equal := strings.TrimSpace(response) == strings.TrimSpace(*e.Equals)
 		checks = append(checks, Check{Kind: kindEquals, Name: *e.Equals, Passed: equal})
 	}
+
 	for _, text := range e.Contains {
 		checks = append(checks, Check{Kind: kindContains, Name: text, Passed: strings.Contains(response, text)})
 	}
+
 	for _, text := range e.NotContains {
 		checks = append(checks, Check{Kind: kindNotContains, Name: text, Passed: !strings.Contains(response, text)})
 	}
+
 	for _, pattern := range e.Regex {
 		checks = append(checks, g.regex(pattern))
 	}
+
 	if e.Tools != nil {
 		checks = append(checks, g.tools(e.Tools))
 	}
+
 	if e.MaxCost != nil {
 		checks = append(checks, g.maxCost(*e.MaxCost))
 	}
+
 	if len(e.Checks) > 0 {
 		evidence, err := json.Marshal(g.evidence)
 		input := string(evidence)
+
 		for _, name := range slices.Sorted(maps.Keys(e.Checks)) {
 			if ctx.Err() != nil {
 				return checks
 			}
+
 			if err != nil {
 				checks = append(checks, Check{Kind: kindCheck, Name: name, Error: err.Error()})
 				continue
 			}
+
 			checks = append(checks, g.verify(ctx, name, e.Checks[name], input))
 		}
 	}
+
 	return checks
 }
 
@@ -124,6 +134,7 @@ func (g grader) regex(pattern string) Check {
 	if err != nil {
 		return check.errored(err)
 	}
+
 	check.Passed = matched
 	return check
 }
@@ -134,10 +145,12 @@ func (g grader) tools(expected []string) Check {
 	if actual == nil {
 		return check.errored(errNoTools)
 	}
+
 	f1 := toolF1(expected, actual)
 	check.F1 = &f1
 	check.Passed = f1 == 1
 	check.Reason = fmt.Sprintf("F1: %.3f, actual: %v", f1, actual)
+
 	return check
 }
 
@@ -147,8 +160,10 @@ func (g grader) maxCost(limit float64) Check {
 	if cost == nil {
 		return check.errored(errNoCost)
 	}
+
 	check.Passed = *cost <= limit
 	check.Reason = fmt.Sprintf("actual: %g", *cost)
+
 	return check
 }
 
@@ -169,6 +184,7 @@ func (g grader) verify(ctx context.Context, name string, command []string, input
 	default:
 		return check.errored(err)
 	}
+
 	return check
 }
 
@@ -185,16 +201,21 @@ func toolF1(expected, actual []string) float64 {
 	if total == 0 {
 		return 1
 	}
+
 	remaining := map[string]int{}
+
 	for _, name := range expected {
 		remaining[name]++
 	}
+
 	hits := 0
+
 	for _, name := range actual {
 		if remaining[name] > 0 {
 			hits++
 			remaining[name]--
 		}
 	}
+
 	return 2 * float64(hits) / float64(total)
 }

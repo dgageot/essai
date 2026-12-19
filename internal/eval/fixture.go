@@ -18,6 +18,7 @@ func (f Fixture) resolve(dir string) Fixture {
 	if f == "" {
 		return ""
 	}
+
 	return Fixture(resolvePath(dir, string(f)))
 }
 
@@ -27,13 +28,16 @@ func (open openDir) fixture(f Fixture) (fs.FS, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fixture %s: %w", f, err)
 	}
+
 	info, err := fs.Stat(files, ".")
 	if err != nil {
 		return nil, fmt.Errorf("fixture %s: %w", f, err)
 	}
+
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s: fixture must be a directory", f)
 	}
+
 	return files, nil
 }
 
@@ -41,8 +45,10 @@ func (s Scenario) copyFixture(dir string) error {
 	if s.fixtureFS == nil {
 		return nil
 	}
+
 	if err := os.CopyFS(dir, s.fixtureFS); err != nil {
 		return fmt.Errorf("copy fixture: %w", err)
 	}
+
 	return nil
 }

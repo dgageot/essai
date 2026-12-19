@@ -36,6 +36,7 @@ func (c Config) Rounds() int {
 	if c.Repeat == nil {
 		return 1
 	}
+
 	return *c.Repeat
 }
 
@@ -74,6 +75,7 @@ func (c Config) ValidateCost() error {
 	if slices.Contains(costFormats, c.format()) {
 		return nil
 	}
+
 	return fmt.Errorf("output %q does not report costs: use %s", c.format(), strings.Join(costFormats, " or "))
 }
 
@@ -82,18 +84,23 @@ func (c Config) Validate() error {
 	if err := workspace.ValidateCommand(c.Command); err != nil {
 		return err
 	}
+
 	if executable := c.Command[0]; executable == inputPlaceholder || executable == argsPlaceholder {
 		return errors.New("scenario data cannot be the executable")
 	}
+
 	if err := c.Env.validate(); err != nil {
 		return err
 	}
+
 	if c.Concurrency < 0 {
 		return errors.New("concurrency must not be negative")
 	}
+
 	if c.Rounds() < 1 {
 		return errors.New("repeat must be positive")
 	}
+
 	_, err := c.decoder()
 	return err
 }
@@ -109,22 +116,27 @@ func (c Config) Run(ctx context.Context, exec workspace.Exec, input string, args
 	if err != nil {
 		return Answer{}, err
 	}
+
 	command, stdin := c.expand(input, args)
 	command, env, err := c.Env.prepare(command)
 	if err != nil {
 		return Answer{}, err
 	}
+
 	stdout, err := exec(ctx, command, stdin, env...)
 	if err != nil {
 		return Answer{}, err
 	}
+
 	answer, err := decode(stdout)
 	if err != nil {
 		return Answer{}, fmt.Errorf("decode %s: %w", c.format(), err)
 	}
+
 	if err := answer.validate(); err != nil {
 		return Answer{}, err
 	}
+
 	return answer, nil
 }
 
@@ -137,6 +149,7 @@ func (c Config) decoder() (decoder, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown output %q", c.Output)
 	}
+
 	return decode, nil
 }
 
@@ -145,6 +158,7 @@ func (c Config) decoder() (decoder, error) {
 // to standard input unless the command has an input placeholder.
 func (c Config) expand(input string, args []string) (command []string, stdin string) {
 	stdin = input
+
 	for _, arg := range c.Command {
 		switch arg {
 		case inputPlaceholder:
@@ -156,6 +170,7 @@ func (c Config) expand(input string, args []string) (command []string, stdin str
 			command = append(command, arg)
 		}
 	}
+
 	return command, stdin
 }
 
@@ -164,6 +179,7 @@ func (a Answer) validate() error {
 	if a.InputTokens < 0 || a.OutputTokens < 0 || (a.Cost != nil && *a.Cost < 0) {
 		return errors.New("agent reported negative usage")
 	}
+
 	return nil
 }
 
@@ -179,11 +195,14 @@ func decodeJSON(stdout string) (Answer, error) {
 		Response *string  `json:"response"`
 		Tools    []string `json:"tools"`
 	}
+
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		return Answer{}, err
 	}
+
 	if result.Response == nil {
 		return Answer{}, errors.New("missing response")
 	}
+
 	return Answer{Usage: result.Usage, Response: *result.Response, Tools: result.Tools}, nil
 }

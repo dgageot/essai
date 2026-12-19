@@ -26,6 +26,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := exitCode(cli.RunWithProgress(ctx, os.Args[1:], os.Stdout, os.Stderr))
 	stop()
+
 	os.Exit(code)
 }
 

@@ -29,11 +29,13 @@ func ValidateCommand(command []string) error {
 	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
 		return errors.New("expected a non-empty command")
 	}
+
 	for _, arg := range command {
 		if strings.ContainsRune(arg, 0) {
 			return errors.New("command contains a null byte")
 		}
 	}
+
 	return nil
 }
 
@@ -50,29 +52,36 @@ func run(ctx context.Context, dir string, command []string, stdin string, env ..
 
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...) //nolint:gosec // G204: executing commands from trusted YAML is intentional.
 	cmd.Dir = dir
+
 	if len(env) > 0 {
 		// Environ includes the workspace PWD. For duplicate keys the last wins.
 		cmd.Env = append(cmd.Environ(), env...)
 	}
+
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = killDelay
 	setProcessGroup(cmd)
 
 	err := cmd.Run()
+
 	// A cancelled command fails in many ways. Report the cancellation itself.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ctxErr
 	}
+
 	if stdout.overflow {
 		return "", fmt.Errorf("%s: stdout exceeded %d bytes", command[0], maxStdout)
 	}
+
 	if err != nil {
 		if diagnostics := strings.TrimSpace(stderr.String()); diagnostics != "" {
 			err = fmt.Errorf("%w: %s", err, diagnostics)
 		}
+
 		return stdout.String(), fmt.Errorf("%s: %w", command[0], err)
 	}
+
 	return stdout.String(), nil
 }
 
@@ -90,6 +99,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	n := min(len(p), b.limit-b.data.Len())
 	b.overflow = b.overflow || n < len(p)
 	b.data.Write(p[:n])
+
 	return len(p), nil
 }
 

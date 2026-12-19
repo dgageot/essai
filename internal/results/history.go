@@ -34,16 +34,20 @@ func History(root string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	for i, run := range runs {
 		if run.Status == "running" {
 			continue
 		}
+
 		var counts Counts
 		if err := readJSON(filepath.Join(root, run.ID), "summary.json", &counts); err != nil {
 			return nil, err
 		}
+
 		runs[i].Counts = &counts
 	}
+
 	return runs, nil
 }
 
@@ -52,29 +56,38 @@ func entries(root string) ([]Entry, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
+
 	var runs []Entry
+
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
+
 		var m Entry
 		if err := readJSON(filepath.Join(root, entry.Name()), "metadata.json", &m); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
+
 			return nil, fmt.Errorf("run %s: %w", entry.Name(), err)
 		}
+
 		if m.ID != entry.Name() {
 			return nil, fmt.Errorf("unexpected run ID in %s", entry.Name())
 		}
+
 		runs = append(runs, m)
 	}
+
 	slices.SortFunc(runs, func(a, b Entry) int {
 		return cmp.Or(b.Started.Compare(a.Started), cmp.Compare(b.ID, a.ID))
 	})
+
 	return runs, nil
 }
 
@@ -85,16 +98,20 @@ func Resolve(root, ref string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+
 		if len(runs) == 0 {
 			return "", fmt.Errorf("no saved runs in %s", root)
 		}
+
 		return filepath.Join(root, runs[0].ID), nil
 	}
+
 	if filepath.Base(ref) == ref {
 		if _, err := os.Stat(filepath.Join(root, ref)); err == nil {
 			return filepath.Join(root, ref), nil
 		}
 	}
+
 	return ref, nil
 }
 

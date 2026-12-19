@@ -18,10 +18,12 @@ func (open openDir) readYAML(path string, dest any) error {
 	if err != nil {
 		return err
 	}
+
 	data, err := fs.ReadFile(fsys, filepath.Base(path))
 	if err != nil {
 		return err
 	}
+
 	return yaml.Load(data, dest, yaml.WithKnownFields())
 }
 
@@ -40,5 +42,6 @@ func resolvePath(dir, path string) string {
 	if filepath.IsAbs(path) {
 		return path
 	}
+
 	return filepath.Join(dir, path)
 }

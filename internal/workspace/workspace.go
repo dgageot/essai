@@ -27,6 +27,7 @@ func With(ctx context.Context, exec Exec, fn func(Workspace) error) (err error) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	dir, err := os.MkdirTemp("", "essai-")
 	if err != nil {
 		return err
@@ -36,6 +37,7 @@ func With(ctx context.Context, exec Exec, fn func(Workspace) error) (err error) 
 	if exec == nil {
 		exec = Local(dir)
 	}
+
 	name := "essai-" + strings.ToLower(rand.Text())
 	return fn(Workspace{
 		Dir:  dir,
@@ -48,9 +50,11 @@ func With(ctx context.Context, exec Exec, fn func(Workspace) error) (err error) 
 // Call it before adding scenario data, which must stay unchanged.
 func (w Workspace) Expand(command []string) []string {
 	expanded := slices.Clone(command)
+
 	for i, arg := range expanded {
 		expanded[i] = w.vars.Replace(arg)
 	}
+
 	return expanded
 }
 
@@ -60,6 +64,7 @@ func (w Workspace) WithPrefix(prefix []string) Exec {
 	if len(prefix) == 0 {
 		return w.Exec
 	}
+
 	prefix = w.Expand(prefix)
 	return func(ctx context.Context, command []string, stdin string, env ...string) (string, error) {
 		return w.Exec(ctx, slices.Concat(prefix, command), stdin, env...)

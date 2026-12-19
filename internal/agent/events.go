@@ -13,12 +13,14 @@ import (
 func events[T any](stream string) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		dec := json.NewDecoder(strings.NewReader(stream))
+
 		for {
 			var event T
 			err := dec.Decode(&event)
 			if errors.Is(err, io.EOF) {
 				return
 			}
+
 			if !yield(event, err) || err != nil {
 				return
 			}
@@ -44,10 +46,12 @@ type codexEvent struct {
 func decodeCodex(stdout string) (Answer, error) {
 	answer := Answer{Tools: []string{}}
 	completed := false
+
 	for event, err := range events[codexEvent](stdout) {
 		if err != nil {
 			return Answer{}, err
 		}
+
 		switch event.Type {
 		case "item.completed":
 			switch item := event.Item; item.Type {
@@ -66,9 +70,11 @@ func decodeCodex(stdout string) (Answer, error) {
 			completed, answer.Usage = true, event.Usage
 		}
 	}
+
 	if !completed {
 		return Answer{}, errors.New("missing turn.completed")
 	}
+
 	return answer, nil
 }
 
@@ -95,10 +101,12 @@ func decodeDockerAgent(stdout string) (Answer, error) {
 	answer := Answer{Tools: []string{}}
 	var response strings.Builder
 	completed := false
+
 	for event, err := range events[dockerAgentEvent](stdout) {
 		if err != nil {
 			return Answer{}, err
 		}
+
 		switch event.Type {
 		case "agent_choice":
 			response.WriteString(event.Content)
@@ -107,6 +115,7 @@ func decodeDockerAgent(stdout string) (Answer, error) {
 		case "token_usage":
 			usage := event.Usage
 			answer.Cost = usage.Cost
+
 			if !usage.SnapshotOnly {
 				answer.InputTokens += usage.InputTokens
 				answer.OutputTokens += usage.OutputTokens
@@ -119,9 +128,11 @@ func decodeDockerAgent(stdout string) (Answer, error) {
 			completed = true
 		}
 	}
+
 	if !completed {
 		return Answer{}, errors.New("missing stream_stopped")
 	}
+
 	answer.Response = response.String()
 	return answer, nil
 }

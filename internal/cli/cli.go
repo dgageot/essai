@@ -68,69 +68,89 @@ func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Wri
 		if _, err := fmt.Fprintln(diagnostics, usage); err != nil {
 			return err
 		}
+
 		return ErrUsage
 	}
+
 	command := args[0]
 	if command == "--help" || command == "-h" {
 		if len(args) != 1 {
 			return errInvalidArguments
 		}
+
 		_, err := fmt.Fprintln(out, usage)
 		return err
 	}
+
 	o, err := parseOptions(command, args[1:])
 	if err != nil {
 		return err
 	}
+
 	switch command {
 	case "run", "list":
 		if len(o.args) > 1 {
 			return errInvalidArguments
 		}
+
 		path := "essai.yaml"
 		if len(o.args) == 1 {
 			path = o.args[0]
 		} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>", strings.Join(args, " "))
 		}
+
 		c, err := eval.LoadWithOverrides(path, o.plan)
 		if err != nil {
 			return err
 		}
+
 		if o.validate || command == "list" {
 			return plan(out, c, command == "list")
 		}
+
 		return runCampaign(ctx, out, diagnostics, c, nil, false)
+
 	case "history":
 		if len(o.args) != 0 {
 			return errInvalidArguments
 		}
+
 		return history(out, o.root)
+
 	case "compare":
 		return compare(ctx, out, o)
+
 	case "inspect", "resume", "retry":
 		if command == "inspect" && len(o.args) == 0 {
 			o.args = []string{"latest"}
 		}
+
 		if len(o.args) != 1 {
 			return errInvalidArguments
 		}
+
 		dir, err := results.Resolve(o.root, o.args[0])
 		if err != nil {
 			return err
 		}
+
 		previous, err := results.Open(dir)
 		if err != nil {
 			return err
 		}
+
 		if command == "inspect" {
 			return inspect(ctx, out, previous, o)
 		}
+
 		c, err := previous.Campaign(ctx)
 		if err != nil {
 			return err
 		}
+
 		return runCampaign(ctx, out, diagnostics, c, previous, command == "retry")
+
 	default:
 		return errInvalidArguments
 	}
@@ -139,28 +159,36 @@ func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Wri
 func plan(out io.Writer, c *eval.Campaign, list bool) error {
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	p := printer{w: table}
+
 	if list {
 		p.printf("SCENARIO\tFILE\tFIXTURE\tCHECKS\tCRITERIA\tTAGS\n")
 	}
+
 	var fixtures, checks int
+
 	for _, s := range c.Scenarios {
 		fixture := "-"
 		if s.Fixture != "" {
 			fixture = filepath.Base(string(s.Fixture))
 			fixtures++
 		}
+
 		checks += len(s.Expect.Checks)
 		n := len(s.Expect.Criteria)
+
 		if list {
 			file, err := filepath.Rel(filepath.Dir(c.Path), s.Path)
 			if err != nil {
 				return err
 			}
+
 			p.printf("%s\t%s\t%s\t%d\t%d\t%s\n", s.Name, file, fixture, len(s.Expect.Checks), n, strings.Join(s.Tags, ","))
 		}
 	}
+
 	p.printf("Valid: %d scenarios, %d runs, concurrency %d\n", len(c.Scenarios), len(c.Scenarios)*c.Repeat, c.Concurrency)
 	p.printf("Up to %d fixture copies, %d command checks, %d judge calls\n", fixtures*c.Repeat, checks*c.Repeat, c.PlannedJudgeCalls())
+
 	return errors.Join(p.err, table.Flush())
 }
 
@@ -173,35 +201,45 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 		}
 		defer func() { err = errors.Join(err, ordered.close()) }()
 	}
+
 	var parent string
 	if previous != nil {
 		parent = previous.Dir
 	}
+
 	store, err := results.Create(ctx, c, parent)
 	if err != nil {
 		return fmt.Errorf("create results: %w", err)
 	}
+
 	progress := newProgress(diagnostics, c)
 	progress.printf("Results: %s\n", store.Dir)
+
 	enc := json.NewEncoder(out)
 	p := printer{w: out}
+
 	publish := func(r eval.Result) error {
 		if err := store.Append(r); err != nil {
 			return fmt.Errorf("save attempt: %w", err)
 		}
+
 		if ordered != nil {
 			return ordered.append(r)
 		}
+
 		if c.Output == eval.OutputJSONL {
 			progress.clear()
 			return enc.Encode(r)
 		}
+
 		if c.Output == eval.OutputText && r.Status != eval.StatusPass {
 			progress.clear()
 			p.result(r)
 		}
+
 		return p.err
 	}
+
 	opts := eval.Options{Live: progress.width > 0}
 	if previous != nil {
 		opts.Replay = func(add func(eval.Result) error) error {
@@ -215,17 +253,21 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 			})
 		}
 	}
+
 	opts.OnEvent = func(e eval.Event) error {
 		progress.event(e)
 		if e.Result == nil {
 			return nil
 		}
+
 		return publish(*e.Result)
 	}
+
 	report, err := c.Execute(ctx, opts)
 	progress.clear()
 	s := report.Summary
 	err = errors.Join(err, store.Finish(s))
+
 	switch c.Output {
 	case eval.OutputJSON:
 		err = errors.Join(err, ordered.write(out, s))
@@ -237,17 +279,22 @@ func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campai
 		p.summary(s)
 		err = errors.Join(err, p.err)
 	}
+
 	if c.Output != eval.OutputText {
 		progress.summary(s)
 	}
+
 	if err != nil {
 		return err
 	}
+
 	if s.Errors > 0 {
 		return ErrExecution
 	}
+
 	if s.Failed > 0 {
 		return ErrChecksFailed
 	}
+
 	return nil
 }

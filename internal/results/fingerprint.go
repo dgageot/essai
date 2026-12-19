@@ -21,30 +21,38 @@ func fingerprints(ctx context.Context, c *eval.Campaign) (string, map[string]str
 	if err != nil {
 		return "", nil, err
 	}
+
 	fixtures := map[eval.Fixture]string{"": ""}
 	scenarios := make(map[string]string, len(c.Scenarios))
+
 	for _, s := range c.Scenarios {
 		if err := ctx.Err(); err != nil {
 			return "", nil, err
 		}
+
 		fixture, ok := fixtures[s.Fixture]
 		if !ok {
 			fixture, err = treeHash(ctx, string(s.Fixture))
 			if err != nil {
 				return "", nil, err
 			}
+
 			fixtures[s.Fixture] = fixture
 		}
+
 		file, err := fileHash(s.Path)
 		if err != nil {
 			return "", nil, err
 		}
+
 		scenarios[s.Name] = digest(file + fixture)
 	}
+
 	data, err := json.Marshal(scenarios)
 	if err != nil {
 		return "", nil, err
 	}
+
 	return digest(campaign + string(data)), scenarios, nil
 }
 
@@ -56,10 +64,12 @@ func fileHash(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
 	}
+
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
@@ -68,22 +78,28 @@ func treeHash(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	h := sha256.New()
+
 	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+
 		rel, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
+
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
+
 		var content string
 		switch {
 		case entry.IsDir():
@@ -97,8 +113,10 @@ func treeHash(ctx context.Context, dir string) (string, error) {
 		if err != nil {
 			return err
 		}
+
 		_, err = fmt.Fprintf(h, "%q %d %q\n", filepath.ToSlash(rel), info.Mode(), content)
 		return err
 	})
+
 	return hex.EncodeToString(h.Sum(nil)), err
 }
