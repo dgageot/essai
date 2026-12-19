@@ -19,8 +19,19 @@ Keep agents and execution environments configurable through YAML. Prefer command
 - Run `gogo format` to format Go files and `gogo lint` to run golangci-lint, the shared rubocop-go rules, and `go mod tidy --diff`.
 - Use `gogo run -- examples/uppercase.yaml` for an offline test. Use `gogo validate -- examples/codex.yaml` to check a campaign without calling a model.
 
+## Go style
+
+- Separate logical steps with one blank line, including inside loops. Give independent checks, loops, and the final return after a block room to stand out.
+- Keep related declarations and assignments together. Keep a call and its `if err != nil` or `if !ok` check together, then leave a blank line before the next step. See `Config.Run` and `environment.prepare` in `internal/agent`.
+
 ## Test style
 
 - Group tests into setup, action, and assertions (Given/When/Then). Separate blocks with one blank line, without labeling them with comments.
 - Keep the action visible: assign its result to a variable rather than calling the function under test inside `assert` or `require`.
 - Skip setup when none is needed. In multi-step tests, follow each action with its own block of assertions.
+
+## Test isolation
+
+- Prefer `io/fs.FS` for read-only inputs so production and tests share the same code. Use `os.DirFS` on disk and `testing/fstest.MapFS` in tests. For campaigns, prefer `eval.LoadFS` over writing YAML and fixtures to a temporary directory.
+- For timing and concurrency tests, use `testing/synctest` with a fake `eval.Options.Exec`. Synchronize with channels or `synctest.Wait()` instead of sleeps or polling. Assert exact virtual durations when timing is part of the behavior.
+- Keep real files and subprocesses for integration tests that need them, such as `{config_dir}` access, file locking, process termination, and broken pipes. Run these outside `synctest`.
