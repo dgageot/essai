@@ -37,12 +37,23 @@ func (c *Campaign) Execute(ctx context.Context, opts Options) (Report, error) {
 	a := newAccumulator(c.Repeat, c.Scenarios)
 	var report Report
 
-	add := func(r Result) {
-		a.add(r)
+	observe := func(e Event) error {
+		if e.Result != nil {
+			a.add(*e.Result)
+			if e.Reused {
+				a.s.Reused++
+			}
 
-		if opts.Collect {
-			report.Results = append(report.Results, r)
+			if opts.Collect {
+				report.Results = append(report.Results, *e.Result)
+			}
 		}
+
+		if opts.OnEvent != nil {
+			return opts.OnEvent(e)
+		}
+
+		return nil
 	}
 
 	var previous map[Key]bool
@@ -54,15 +65,12 @@ func (c *Campaign) Execute(ctx context.Context, opts Options) (Report, error) {
 			}
 
 			previous[r.Key()] = true
-			add(r)
-			return nil
+			return observe(Event{Key: r.Key(), Phase: PhaseDone, Time: time.Now(), Result: &r, Reused: true})
 		})
 		if err != nil {
 			report.Summary = a.finish(time.Since(start), err.Error())
 			return report, err
 		}
-
-		a.s.Reused = a.s.Runs
 	}
 
 	var err error
@@ -75,17 +83,7 @@ func (c *Campaign) Execute(ctx context.Context, opts Options) (Report, error) {
 			}
 
 			// Limits apply to new work, not evidence replayed from a prior run.
-			return c.schedule(ctx, previous, a.s.Planned, opts, func(e Event) error {
-				if e.Result != nil {
-					add(*e.Result)
-				}
-
-				if opts.OnEvent != nil {
-					return opts.OnEvent(e)
-				}
-
-				return nil
-			})
+			return c.schedule(ctx, previous, a.s.Planned, opts, observe)
 		})
 	}
 

@@ -95,70 +95,50 @@ func plan(out io.Writer, c *eval.Campaign, list bool) error {
 }
 
 func runCampaign(ctx context.Context, out, diagnostics io.Writer, c *eval.Campaign, previous *results.Reader, retry bool) error {
-	store, err := results.New(ctx, c, previous)
-	if err != nil {
-		return fmt.Errorf("create results: %w", err)
-	}
-
+	recorder := results.New(c, previous)
 	progress := newProgress(diagnostics, c)
-	progress.header(store.Dir)
-
 	enc := json.NewEncoder(out)
 	p := newTextPrinter(out)
 
-	publish := func(r eval.Result) error {
-		if err := store.Append(r); err != nil {
-			return fmt.Errorf("save attempt: %w", err)
-		}
-
-		if c.Output == eval.OutputJSONL {
-			progress.clear()
-			return enc.Encode(r)
-		}
-
-		if c.Output == eval.OutputText && r.Status != eval.StatusPass {
-			progress.clear()
-			p.result(r)
-		}
-
-		return p.err
-	}
-
-	opts := eval.Options{Live: progress.width > 0}
-	if previous != nil {
-		opts.Replay = func(add func(eval.Result) error) error {
-			return previous.Replay(ctx, retry, func(r eval.Result) error {
-				if err := add(r); err != nil {
-					return err
-				}
-				progress.record(r)
-				progress.reused++
-				return publish(r)
-			})
-		}
-	}
-
-	opts.OnEvent = func(e eval.Event) error {
+	onEvent := func(e eval.Event) error {
 		progress.event(e)
 		if e.Result == nil {
 			return nil
 		}
 
-		return publish(*e.Result)
+		if c.Output == eval.OutputJSONL {
+			progress.clear()
+			return enc.Encode(e.Result)
+		}
+
+		if c.Output == eval.OutputText && e.Result.Status != eval.StatusPass {
+			progress.clear()
+			p.result(*e.Result)
+		}
+
+		return p.err
 	}
 
-	report, err := c.Execute(ctx, opts)
+	run, err := recorder.Run(ctx, results.Options{
+		Retry:   retry,
+		Live:    progress.width > 0,
+		OnDir:   progress.header,
+		OnEvent: onEvent,
+	})
+	if run == nil {
+		return err
+	}
+
 	progress.clear()
-	s := report.Summary
-	err = errors.Join(err, store.Finish(s))
+	s := run.Summary
 
 	switch c.Output {
 	case eval.OutputJSON:
-		err = errors.Join(err, writeJSON(context.WithoutCancel(ctx), out, &store.Reader, s))
+		err = errors.Join(err, writeJSON(context.WithoutCancel(ctx), out, run.Reader, s))
 	case eval.OutputJUnit:
-		err = errors.Join(err, junit(context.WithoutCancel(ctx), out, &store.Reader, s))
+		err = errors.Join(err, junit(context.WithoutCancel(ctx), out, run.Reader, s))
 	case eval.OutputMarkdown:
-		err = errors.Join(err, markdown(out, store.Metadata().ID, s))
+		err = errors.Join(err, markdown(out, run.Metadata().ID, s))
 	case eval.OutputText:
 		p.summary(s)
 		err = errors.Join(err, p.err)

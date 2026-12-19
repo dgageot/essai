@@ -72,6 +72,11 @@ func (p *progress) event(e eval.Event) {
 		delete(p.active, e.Key)
 		p.record(*r)
 
+		if e.Reused {
+			p.reused++
+			return
+		}
+
 		if p.width == 0 {
 			p.printf("[%d/%d] %-5s %s #%d (%dms)\n", p.done, p.planned, strings.ToUpper(string(r.Status)), r.Scenario, r.Attempt, r.DurationMS)
 		}

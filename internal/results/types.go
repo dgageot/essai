@@ -2,12 +2,10 @@ package results
 
 import (
 	"io/fs"
-	"os"
 	"time"
 
-	"github.com/gofrs/flock"
-
 	"essai/internal/eval"
+	"essai/internal/workspace"
 )
 
 // Reader reads a single saved run without accessing the original campaign.
@@ -17,12 +15,26 @@ type Reader struct {
 	meta Metadata
 }
 
-// Store writes a new run on disk. Its Reader can also read the finished log.
-type Store struct {
-	Reader
+// Recorder runs a campaign and saves its results, optionally reusing a previous run.
+type Recorder struct {
+	campaign *eval.Campaign
+	previous *Reader
+}
 
-	log  *os.File
-	lock *flock.Flock
+// Options controls one recording. Callbacks run serially on the coordinator.
+type Options struct {
+	Retry   bool                   // Rerun execution errors instead of reusing them.
+	Live    bool                   // Request periodic refresh events.
+	Exec    workspace.Exec         // Override local command execution.
+	OnDir   func(string)           // Called once the new run directory is ready.
+	OnEvent func(eval.Event) error // Results are saved before delivery.
+}
+
+// Run provides the saved attempts and the summary, even after interruption.
+type Run struct {
+	*Reader
+
+	Summary eval.Summary
 }
 
 // Metadata records the plan, inputs and execution state of a saved run.

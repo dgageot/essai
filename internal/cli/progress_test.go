@@ -33,3 +33,16 @@ Judge: judge (batch: false, repeat: 1, up to 3 calls)
 Results: runs/one
 `, out.String())
 }
+
+func TestProgressCountsReusedResultsSilently(t *testing.T) {
+	var out bytes.Buffer
+	p := newProgress(&out, &eval.Campaign{Scenarios: []eval.Scenario{{Name: "one"}}, Repeat: 2})
+	result := eval.Result{Scenario: "one", Attempt: 1, Status: eval.StatusFail}
+
+	p.event(eval.Event{Key: result.Key(), Phase: eval.PhaseDone, Reused: true, Result: &result})
+
+	assert.Empty(t, out.String())
+	assert.Equal(t, 1, p.done)
+	assert.Equal(t, 1, p.reused)
+	assert.Equal(t, 1, p.failed)
+}

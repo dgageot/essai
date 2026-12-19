@@ -18,9 +18,15 @@ import (
 
 const version = 1
 
-// New creates a store for a run. When resuming or retrying, it checks the
-// fingerprints it will save against the previous run before creating any files.
-func New(ctx context.Context, c *eval.Campaign, previous *Reader) (*Store, error) {
+type store struct {
+	Reader
+
+	log  *os.File
+	lock *flock.Flock
+}
+
+// Check recovery against the fingerprints we will save before creating files.
+func createStore(ctx context.Context, c *eval.Campaign, previous *Reader) (*store, error) {
 	fingerprint, scenarios, err := fingerprints(ctx, c)
 	if err != nil {
 		return nil, err
@@ -63,15 +69,15 @@ func New(ctx context.Context, c *eval.Campaign, previous *Reader) (*Store, error
 		}
 	}
 
-	s := &Store{Dir: dir, fsys: os.DirFS(dir), meta: meta, lock: flock.New(filepath.Join(dir, ".lock"))}
-	if err := s.init(c.Source()); err != nil {
+	s := &store{Dir: dir, fsys: os.DirFS(dir), meta: meta, lock: flock.New(filepath.Join(dir, ".lock"))}
+	if err := s.writeCampaign(c.Source()); err != nil {
 		return nil, errors.Join(err, s.close(), os.RemoveAll(dir))
 	}
 
 	return s, nil
 }
 
-func (s *Store) init(data []byte) error {
+func (s *store) writeCampaign(data []byte) error {
 	if err := s.lock.Lock(); err != nil {
 		return err
 	}
@@ -89,7 +95,7 @@ func (s *Store) init(data []byte) error {
 	return writeJSON(s.Dir, "metadata.json", s.meta)
 }
 
-func (s *Store) close() error {
+func (s *store) close() error {
 	var err error
 	if s.log != nil {
 		err = s.log.Close()
@@ -98,8 +104,8 @@ func (s *Store) close() error {
 	return errors.Join(err, s.lock.Close())
 }
 
-// Append writes a single recoverable record. Only the coordinator calls it.
-func (s *Store) Append(r eval.Result) error {
+// append writes a single recoverable record. Only the coordinator calls it.
+func (s *store) append(r eval.Result) error {
 	if err := json.NewEncoder(s.log).Encode(r); err != nil {
 		return err
 	}
@@ -107,7 +113,7 @@ func (s *Store) Append(r eval.Result) error {
 	return s.log.Sync()
 }
 
-func (s *Store) Finish(summary eval.Summary) error {
+func (s *store) finish(summary eval.Summary) error {
 	s.meta.Finished = new(time.Now().UTC())
 	s.meta.Status = "interrupted"
 
@@ -115,7 +121,7 @@ func (s *Store) Finish(summary eval.Summary) error {
 		s.meta.Status = "completed"
 	}
 
-	return errors.Join(writeJSON(s.Dir, "summary.json", summary), writeJSON(s.Dir, "metadata.json", s.meta), s.close())
+	return errors.Join(writeJSON(s.Dir, "summary.json", summary), writeJSON(s.Dir, "metadata.json", s.meta))
 }
 
 func writeJSON(dir, name string, v any) error {

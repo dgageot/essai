@@ -127,6 +127,7 @@ type Event struct {
 	Phase  Phase
 	Time   time.Time
 	Result *Result
+	Reused bool // A saved result replayed before scheduling new attempts.
 }
 
 // Key identifies one logical attempt, including across retries.
