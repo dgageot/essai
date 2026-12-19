@@ -23,6 +23,8 @@ your computer.
 Run `gogo install` (or `go install .`) from the repository. Go installs `essai`
 in `go env GOBIN`, or in `$(go env GOPATH)/bin` if GOBIN is empty. Make sure
 that directory is on `PATH`, then run `essai --help` from any directory.
+Use `essai run --help` (or `essai help run`) for command-specific options.
+See `essai completion --help` to generate completions for your shell.
 
 ## Select a smaller run
 

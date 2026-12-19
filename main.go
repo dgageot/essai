@@ -12,7 +12,7 @@ import (
 	"essai/internal/cli"
 )
 
-// Exit codes. Keep them in sync with the usage text in internal/cli.
+// Exit codes. Keep them in sync with the command overview in internal/cli.
 const (
 	exitChecksFailed = 1
 	exitError        = 2

@@ -10,22 +10,18 @@ import (
 	"essai/internal/results"
 )
 
-func compare(ctx context.Context, out io.Writer, o options) error {
-	if len(o.args) != 2 {
-		return errInvalidArguments
-	}
-
+func compare(ctx context.Context, out io.Writer, o options, args []string) error {
 	md := o.plan.Output == eval.OutputMarkdown
 	if o.plan.Output != "" && o.plan.Output != eval.OutputText && !md {
 		return errors.New("compare: expected --format text or markdown")
 	}
 
-	left, err := results.Resolve(o.root, o.args[0])
+	left, err := results.Resolve(o.root, args[0])
 	if err != nil {
 		return err
 	}
 
-	right, err := results.Resolve(o.root, o.args[1])
+	right, err := results.Resolve(o.root, args[1])
 	if err != nil {
 		return err
 	}

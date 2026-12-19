@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -15,39 +14,6 @@ import (
 	"essai/internal/eval"
 	"essai/internal/results"
 )
-
-const usage = `Essai evaluates AI agents against reusable scenarios.
-
-Usage:
-  essai run     [campaign.yaml]         Run a campaign (default: essai.yaml)
-  essai list    [campaign.yaml]         List selected scenarios
-  essai history                         List saved runs, newest first
-  essai inspect [run] [--failed]        Show attempts (default: latest)
-  essai resume  <run>                   Run the unfinished attempts
-  essai retry   <run>                   Resume and retry execution errors
-  essai compare <baseline> <candidate>  Compare matching scenarios
-
-Run options:
-  --validate       Print the plan without running commands or saving results
-  --tag TAG        Select scenarios with any requested tag (also for list)
-  --case NAME      Select by name; repeat for a set (also for list and inspect)
-  --repeat N       Run each scenario N times (pass@N and pass^N)
-  --judge-repeat N Grade each answer N times to measure judge agreement
-  --concurrency N  Override simultaneous attempts
-  --format FORMAT  text, json, jsonl, junit or markdown
-
-Saved runs:
-  Runs are saved in .essai/results by default. Use an ID, latest or a path.
-  Use --results DIR to search another directory. Only use trusted runs.
-
-  compare --fail-on-regression   Fail if the matched pass rate drops
-          --max-regression 0.02  Allow a drop of up to 2 percentage points
-          --format markdown      Print a Markdown comparison
-
-Exit codes:
-  0  success
-  1  failed checks or regression beyond the threshold
-  2  configuration or execution error`
 
 var (
 	ErrChecksFailed = errors.New("one or more checks failed")
@@ -63,97 +29,34 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 func RunWithProgress(ctx context.Context, args []string, out, diagnostics io.Writer) error {
+	root := newCommand()
+	root.SetOut(out)
+	root.SetErr(diagnostics)
+
 	if len(args) == 0 {
-		// Nothing ran, so this is not a success: the help is a diagnostic.
-		if _, err := fmt.Fprintln(diagnostics, usage); err != nil {
+		// No command ran, so help is a diagnostic, not a successful report.
+		if err := overview(diagnostics, root); err != nil {
 			return err
 		}
 
 		return ErrUsage
 	}
 
-	command := args[0]
-	if command == "--help" || command == "-h" {
-		if len(args) != 1 {
-			return errInvalidArguments
-		}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		return overview(out, root)
+	}
 
-		_, err := fmt.Fprintln(out, usage)
+	if err := checkFlags(root, args); err != nil {
 		return err
 	}
 
-	o, err := parseOptions(command, args[1:])
-	if err != nil {
-		return err
+	root.SetArgs(args)
+	cmd, err := root.ExecuteContextC(ctx)
+	if err != nil && cmd == root {
+		return fmt.Errorf("%w: %w", errInvalidArguments, err)
 	}
 
-	switch command {
-	case "run", "list":
-		if len(o.args) > 1 {
-			return errInvalidArguments
-		}
-
-		path := "essai.yaml"
-		if len(o.args) == 1 {
-			path = o.args[0]
-		} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: essai %s <campaign.yaml>", strings.Join(args, " "))
-		}
-
-		c, err := eval.LoadWithOverrides(path, o.plan)
-		if err != nil {
-			return err
-		}
-
-		if o.validate || command == "list" {
-			return plan(out, c, command == "list")
-		}
-
-		return runCampaign(ctx, out, diagnostics, c, nil, false)
-
-	case "history":
-		if len(o.args) != 0 {
-			return errInvalidArguments
-		}
-
-		return history(out, o.root)
-
-	case "compare":
-		return compare(ctx, out, o)
-
-	case "inspect", "resume", "retry":
-		if command == "inspect" && len(o.args) == 0 {
-			o.args = []string{"latest"}
-		}
-
-		if len(o.args) != 1 {
-			return errInvalidArguments
-		}
-
-		dir, err := results.Resolve(o.root, o.args[0])
-		if err != nil {
-			return err
-		}
-
-		previous, err := results.Open(dir)
-		if err != nil {
-			return err
-		}
-
-		if command == "inspect" {
-			return inspect(ctx, out, previous, o)
-		}
-
-		c, err := previous.Campaign(ctx)
-		if err != nil {
-			return err
-		}
-
-		return runCampaign(ctx, out, diagnostics, c, previous, command == "retry")
-
-	default:
-		return errInvalidArguments
-	}
+	return err
 }
 
 func plan(out io.Writer, c *eval.Campaign, list bool) error {

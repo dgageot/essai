@@ -2,13 +2,18 @@ package cli
 
 import (
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
 	"essai/internal/eval"
+	"essai/internal/results"
 )
 
 type options struct {
@@ -17,7 +22,88 @@ type options struct {
 	root             string
 	gate             bool
 	maxRegression    float64
-	args             []string
+}
+
+func newCommand() *cobra.Command {
+	root := &cobra.Command{
+		Use: "essai", Short: "Essai evaluates AI agents against reusable scenarios.",
+		SilenceUsage: true, SilenceErrors: true,
+	}
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return fmt.Errorf("%w: %w", errInvalidArguments, err)
+	})
+
+	root.AddCommand(
+		campaignCommand("run", "Run a campaign (default: essai.yaml)"),
+		campaignCommand("list", "List selected scenarios"),
+		savedCommand("history", "List saved runs, newest first", cobra.NoArgs),
+		savedCommand("inspect [run]", "Show attempts (default: latest)", cobra.MaximumNArgs(1)),
+		savedCommand("resume <run>", "Run the unfinished attempts", cobra.ExactArgs(1)),
+		savedCommand("retry <run>", "Resume and retry execution errors", cobra.ExactArgs(1)),
+		savedCommand("compare <baseline> <candidate>", "Compare matching scenarios", cobra.ExactArgs(2)),
+	)
+
+	return root
+}
+
+func arguments(check cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if err := check(cmd, args); err != nil {
+			return fmt.Errorf("%w: %w", errInvalidArguments, err)
+		}
+
+		return nil
+	}
+}
+
+// pflag normally accepts --validate=false and consumes --validate as the
+// value of --tag. Neither spelling should ever turn validation into a run.
+func checkFlags(root *cobra.Command, args []string) error {
+	if strings.HasPrefix(args[0], "-") {
+		return errInvalidArguments
+	}
+
+	cmd, _, err := root.Find(args[:1])
+	if err != nil {
+		return nil // Let Cobra report the unknown command and suggestions.
+	}
+
+	cmd.InitDefaultHelpFlag()
+
+	for i, arg := range args {
+		if arg == "--" || arg == "-" || strings.HasPrefix(arg, "-h=") {
+			return errInvalidArguments
+		}
+
+		key, ok := strings.CutPrefix(arg, "--")
+		if !ok {
+			continue
+		}
+
+		name, value, assigned := strings.Cut(key, "=")
+		flag := cmd.Flags().Lookup(name)
+		if flag == nil {
+			continue
+		}
+
+		if flag.NoOptDefVal != "" {
+			if assigned {
+				return errInvalidArguments
+			}
+
+			continue
+		}
+
+		if !assigned && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			value = args[i+1]
+		}
+
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("%w: --%s needs a value", errInvalidArguments, name)
+		}
+	}
+
+	return nil
 }
 
 func positive(dst *int) func(string) error {
@@ -32,41 +118,66 @@ func positive(dst *int) func(string) error {
 	}
 }
 
-func parseOptions(command string, args []string) (options, error) {
+func campaignCommand(name, short string) *cobra.Command {
 	var o options
-	f := flag.NewFlagSet(command, flag.ContinueOnError)
+	cmd := &cobra.Command{
+		Use: name + " [campaign.yaml]", Short: short, Args: arguments(cobra.MaximumNArgs(1)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path := "essai.yaml"
+			if len(args) == 1 {
+				path = args[0]
+			} else if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				usage := cmd.CommandPath()
+				if o.validate {
+					usage += " --validate"
+				}
 
-	if command == "run" || command == "list" {
-		f.Func("tag", "", func(tag string) error {
-			o.plan.Tags = append(o.plan.Tags, tag)
-			return nil
-		})
-	} else {
-		f.StringVar(&o.root, "results", eval.DefaultResults, "")
+				return fmt.Errorf("no essai.yaml in the current directory. Specify a campaign: %s <campaign.yaml>", usage)
+			}
+
+			c, err := eval.LoadWithOverrides(path, o.plan)
+			if err != nil {
+				return err
+			}
+
+			if o.validate || name == "list" {
+				return plan(cmd.OutOrStdout(), c, name == "list")
+			}
+
+			return runCampaign(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), c, nil, false)
+		},
 	}
 
-	if command == "run" || command == "list" || command == "inspect" {
-		f.Func("case", "", func(name string) error {
-			o.plan.Cases = append(o.plan.Cases, name)
-			return nil
-		})
+	f := cmd.Flags()
+	f.StringArrayVar(&o.plan.Tags, "tag", nil, "Select by `TAG` (repeatable)")
+	f.StringArrayVar(&o.plan.Cases, "case", nil, "Select by `NAME` (repeatable)")
+
+	if name == "run" {
+		f.BoolVar(&o.validate, "validate", false, "Print the plan without running commands or saving results")
+		f.Func("repeat", "Run each scenario `N` times (pass@N and pass^N)", positive(&o.plan.Repeat))
+		f.Func("judge-repeat", "Grade each answer `N` times to measure judge agreement", positive(&o.plan.JudgeRepeat))
+		f.Func("concurrency", "Allow `N` simultaneous attempts", positive(&o.plan.Concurrency))
+		f.StringVar(&o.plan.Output, "format", "", "Output `FORMAT`: text, json, jsonl, junit or markdown")
 	}
 
-	if command == "run" || command == "compare" {
-		f.StringVar(&o.plan.Output, "format", "", "")
-	}
+	return cmd
+}
 
-	switch command {
-	case "run":
-		f.BoolVar(&o.validate, "validate", false, "")
-		f.Func("repeat", "", positive(&o.plan.Repeat))
-		f.Func("judge-repeat", "", positive(&o.plan.JudgeRepeat))
-		f.Func("concurrency", "", positive(&o.plan.Concurrency))
-	case "inspect":
-		f.BoolVar(&o.failed, "failed", false, "")
+func savedCommand(use, short string, check cobra.PositionalArgs) *cobra.Command {
+	var o options
+	cmd := &cobra.Command{Use: use, Short: short, Args: arguments(check)}
+	f := cmd.Flags()
+	f.StringVar(&o.root, "results", eval.DefaultResults, "Search `DIR` for saved runs")
+
+	switch cmd.Name() {
+	case "history":
+		cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+			return history(cmd.OutOrStdout(), o.root)
+		}
 	case "compare":
-		f.BoolVar(&o.gate, "fail-on-regression", false, "")
-		f.Func("max-regression", "", func(arg string) error {
+		f.StringVar(&o.plan.Output, "format", "", "Output `FORMAT`: text or markdown")
+		f.BoolVar(&o.gate, "fail-on-regression", false, "Fail if the matched pass rate drops")
+		f.Func("max-regression", "Allow a pass-rate drop of `FRACTION` (0 to 1)", func(arg string) error {
 			v, err := strconv.ParseFloat(arg, 64)
 			if err != nil || math.IsNaN(v) || v < 0 || v > 1 {
 				return errors.New("expected a fraction from 0 to 1")
@@ -75,46 +186,74 @@ func parseOptions(command string, args []string) (options, error) {
 			o.gate, o.maxRegression = true, v
 			return nil
 		})
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			return compare(cmd.Context(), cmd.OutOrStdout(), o, args)
+		}
+	default:
+		if cmd.Name() == "inspect" {
+			f.BoolVar(&o.failed, "failed", false, "Only show failed attempts and errors")
+			f.StringArrayVar(&o.plan.Cases, "case", nil, "Select by `NAME` (repeatable)")
+		}
+
+		cmd.RunE = o.openRun
 	}
 
-	// Parse one option at a time so flags can follow positional arguments.
-	// Never consume a flag (especially --validate) as another flag's value.
-	for len(args) > 0 {
-		arg := args[0]
-		args = args[1:]
+	return cmd
+}
 
-		if !strings.HasPrefix(arg, "-") {
-			o.args = append(o.args, arg)
-			continue
-		}
+func (o *options) openRun(cmd *cobra.Command, args []string) error {
+	ref := "latest"
+	if len(args) > 0 {
+		ref = args[0]
+	}
 
-		key, ok := strings.CutPrefix(arg, "--")
-		name, value, assigned := strings.Cut(key, "=")
-		if !ok || f.Lookup(name) == nil {
-			return o, fmt.Errorf("%w: unknown option %s", errInvalidArguments, arg)
-		}
+	dir, err := results.Resolve(o.root, ref)
+	if err != nil {
+		return err
+	}
 
-		switch name {
-		case "validate", "failed", "fail-on-regression":
-			if assigned {
-				return o, errInvalidArguments
-			}
+	previous, err := results.Open(dir)
+	if err != nil {
+		return err
+	}
 
-			value = "true"
-		default:
-			if !assigned && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-				value, args = args[0], args[1:]
-			}
+	if cmd.Name() == "inspect" {
+		return inspect(cmd.Context(), cmd.OutOrStdout(), previous, *o)
+	}
 
-			if strings.TrimSpace(value) == "" {
-				return o, fmt.Errorf("%w: --%s needs a value", errInvalidArguments, name)
-			}
-		}
+	c, err := previous.Campaign(cmd.Context())
+	if err != nil {
+		return err
+	}
 
-		if err := f.Set(name, value); err != nil {
-			return o, fmt.Errorf("%w: --%s: %w", errInvalidArguments, name, err)
+	return runCampaign(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), c, previous, cmd.Name() == "retry")
+}
+
+func overview(out io.Writer, root *cobra.Command) error {
+	p := printer{w: out}
+	p.printf("%s\n\nUsage:\n", root.Short)
+
+	for _, cmd := range root.Commands() {
+		if cmd.IsAvailableCommand() && cmd.Name() != "completion" {
+			p.printf("  essai %-30s %s\n", cmd.Use, cmd.Short)
 		}
 	}
 
-	return o, nil
+	p.printf("\nRun options:\n")
+	run, _, _ := root.Find([]string{"run"})
+	run.Flags().VisitAll(func(f *pflag.Flag) {
+		name, description := pflag.UnquoteUsage(f)
+		p.printf("  %-17s %s\n", "--"+f.Name+" "+name, description)
+	})
+
+	p.printf(`
+Use "essai <command> --help" for options or "essai completion --help".
+Saved runs: use an ID, latest or a path. Only use trusted runs.
+
+Exit codes:
+  0  success
+  1  failed checks or regression beyond the threshold
+  2  configuration or execution error
+`)
+	return p.err
 }

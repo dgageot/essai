@@ -65,6 +65,13 @@ func TestValidateArguments(t *testing.T) {
 		{"validate", "essai.yaml"},
 		{"list", "--validate"},
 		{"run", "--valid"},
+		{"run", "--tag", "--validate"},
+		{"run", "--case", "--validate"},
+		{"run", "--validate=false"},
+		{"run", "--validate=true"},
+		{"run", "--case="},
+		{"run", "--tag", " "},
+		{"run", "--", "--validate"},
 		{"run", "--validate", "essai.yaml", "essai.yaml"},
 	} {
 		var out bytes.Buffer
@@ -226,4 +233,29 @@ func TestWriteError(t *testing.T) {
 	err = Run(t.Context(), []string{"run", path}, w)
 
 	require.ErrorIs(t, err, io.ErrClosedPipe)
+}
+
+func TestCommandHelp(t *testing.T) {
+	for _, args := range [][]string{{"run", "--help"}, {"help", "run"}, {"run", "-h"}} {
+		var out, diagnostics bytes.Buffer
+
+		err := RunWithProgress(t.Context(), args, &out, &diagnostics)
+
+		require.NoError(t, err)
+		assert.Contains(t, out.String(), "essai run [campaign.yaml]")
+		assert.Contains(t, out.String(), "--validate")
+		assert.NotContains(t, out.String(), "--results")
+		assert.Empty(t, diagnostics.String())
+	}
+}
+
+func TestCommandSuggestion(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+
+	err := RunWithProgress(t.Context(), []string{"inspec"}, &out, &diagnostics)
+
+	require.ErrorIs(t, err, errInvalidArguments)
+	require.ErrorContains(t, err, "inspect")
+	assert.Empty(t, out.String())
+	assert.Empty(t, diagnostics.String())
 }
